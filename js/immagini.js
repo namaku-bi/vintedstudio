@@ -363,7 +363,8 @@
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
       const i = y * W + x, Y = 0.2126 * S2L[px[i * 4]] + 0.7152 * S2L[px[i * 4 + 1]] + 0.0722 * S2L[px[i * 4 + 2]], k = Math.min(N, (Y * N) | 0);
       hs[k]++; n++;
-      if (alfa[i] > 230) { ho[k]++; no++; }
+      // sul capo conta il canale più alto: nessun colore deve saturare (bianchi e colori accesi mantengono la trama)
+      if (alfa[i] > 230) { const M = Math.max(S2L[px[i * 4]], S2L[px[i * 4 + 1]], S2L[px[i * 4 + 2]]); ho[Math.min(N, (M * N) | 0)]++; no++; }
     }
     const perc = (hh, tot, q) => { const lim = tot * q; let c = 0; for (let k = 0; k <= N; k++) { c += hh[k]; if (c >= lim) return (k + 0.5) / N; } return 1; };
     let gg = (+cfg.bianco_obiettivo || 0.92) / Math.max(perc(hs, n, 0.995), 1e-3);
