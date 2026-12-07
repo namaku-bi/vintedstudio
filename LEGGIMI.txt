@@ -1,0 +1,77 @@
+VINTED STUDIO - VERSIONE WEB
+=============================
+
+Funziona tutta nel browser, su PC e telefono, senza installare niente sul computer.
+Il sito contiene solo il programma: articoli, foto, vendite e chiave Gemini restano
+salvati nel browser del dispositivo che usi.
+
+
+1) METTERLA ONLINE GRATIS CON NETLIFY (senza GitHub, una volta sola)
+--------------------------------------------------------------------
+1. Estrai lo .zip: ottieni la cartella "VintedStudioWeb" che contiene index.html.
+2. Sul PC apri https://app.netlify.com/drop
+3. Trascina nella pagina la cartella che contiene index.html.
+4. Netlify ti dà un indirizzo tipo https://nome-a-caso.netlify.app
+   (all'inizio protetto da una password temporanea).
+5. SUBITO: crea un account gratuito con la tua email e "rivendica" (claim) il sito.
+   I siti non rivendicati vengono cancellati in poco tempo.
+6. Facoltativo: in Site configuration > Change site name scegli un nome facile.
+
+Aggiornare l'app in futuro: apri il sito su app.netlify.com > scheda Deploys >
+trascina la nuova cartella. I tuoi dati non si perdono (stanno nel browser).
+
+
+1-bis) IN ALTERNATIVA: GITHUB PAGES (gratis, con account GitHub)
+----------------------------------------------------------------
+1. Su github.com: + in alto a destra > New repository > nome "vinted-studio",
+   visibilita' Public > Create repository.
+2. Nella pagina del repository: "uploading an existing file".
+3. Apri la cartella estratta, seleziona TUTTO il suo contenuto (index.html, css,
+   js, icone, ...) e trascinalo nella pagina. Poi "Commit changes".
+4. Settings > Pages > Source: "Deploy from a branch" > Branch: main, cartella
+   / (root) > Save.
+5. Dopo un paio di minuti l'app e' su https://TUONOME.github.io/vinted-studio/
+Aggiornare: carica di nuovo i file nello stesso modo (sostituiscono i vecchi).
+Nota: con l'account gratuito il repository deve essere pubblico (il codice e'
+visibile, i tuoi dati no: restano nel browser).
+
+
+2) SUL TELEFONO
+---------------
+Apri l'indirizzo del sito nel browser del telefono, poi:
+- iPhone (Safari): Condividi > "Aggiungi alla schermata Home"
+- Android (Chrome): menu > "Installa app" / "Aggiungi a schermata Home"
+Ogni dispositivo ha il suo archivio. Per passare gli articoli dal PC al telefono:
+Impostazioni > Backup > Esporta (sul PC), poi Ripristina (sul telefono).
+
+
+3) PRIMO AVVIO (una volta per dispositivo)
+------------------------------------------
+- Collegamenti > Scontorno: "Scarica il modello" (circa 123 MB, meglio col Wi-Fi).
+  Serve un browser con WebGPU (Chrome o Edge aggiornati sul PC). Senza WebGPU l'app
+  usa uno scontorno di ripiego basato sui colori, meno preciso.
+- Collegamenti > Gemini: crea una chiave su https://aistudio.google.com/app/apikey,
+  incollala e premi "Salva e verifica". Per generare immagini serve la fatturazione
+  attiva sul progetto Google della chiave.
+- Impostazioni: le tue misure vere e 3 foto (fronte, lato, retro).
+- Premi "Tutorial" in alto in ogni pagina per la visita guidata.
+
+
+4) DATI E SICUREZZA
+-------------------
+- Le foto vengono elaborate nel browser e non escono dal dispositivo, tranne quelle
+  che invii a Google quando usi una funzione AI.
+- Fai un backup ogni tanto (Impostazioni > Backup): se cancelli i dati del browser
+  perdi gli articoli.
+- La chiave Gemini resta solo in questo browser. In Google AI Studio puoi limitarla
+  alla sola Gemini API e impostare un budget di spesa.
+- L'app non si collega a Vinted e non pubblica al posto tuo (le regole di Vinted
+  vietano strumenti automatici): prepari tutto qui e pubblichi tu dall'app Vinted.
+
+
+5) FILE
+-------
+index.html, css/, js/, icone/, manifest.webmanifest, sw.js
+js/lib/jszip.min.js: libreria JSZip 3.10.1 (licenza MIT o GPLv3).
+Il motore di calcolo (onnxruntime-web, licenza MIT) e il modello BiRefNet lite
+(licenza MIT) si scaricano al primo uso da cdn.jsdelivr.net e huggingface.co.

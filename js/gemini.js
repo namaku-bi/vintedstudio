@@ -1,0 +1,202 @@
+/* Vinted Studio — collegamento al TUO account Gemini (Nano Banana) direttamente dal browser.
+   La chiave API resta salvata solo su questo dispositivo e viene inviata solo a Google. */
+(function (g) {
+  'use strict';
+  const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
+  const MODELLI = {
+    'gemini-3-pro-image': { nome: 'Nano Banana Pro', riserva: ['gemini-3-pro-image-preview'], nota: 'qualità massima, segue meglio istruzioni complesse come la vestibilità' },
+    'gemini-3.1-flash-image': { nome: 'Nano Banana 2', riserva: ['gemini-3.1-flash-image-preview'], nota: 'più veloce ed economico' },
+  };
+  // modelli di testo (lettura etichette e screenshot), dal più recente: si usa il primo disponibile
+  const TESTO = ['gemini-3.5-flash', 'gemini-3-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+  const unici = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  const nomeModello = id => (MODELLI[id] || {}).nome || Object.keys(MODELLI).filter(k => (MODELLI[k].riserva || []).includes(id)).map(k => MODELLI[k].nome)[0] || id;
+  // prezzi verificati (USD per immagine generata): Nano Banana Pro 0,134 $ fino a 2K, 0,24 $ in 4K
+  const COSTI = { 'gemini-3-pro-image': { '1K': 0.134, '2K': 0.134, '4K': 0.24 } };
+
+  class ErroreAI extends Error {}
+
+  function base(cfg) { return (cfg.api_base || BASE).replace(/\/$/, ''); }
+
+  async function blobBase64(blob) {
+    const buf = new Uint8Array(await blob.arrayBuffer()); let s = '';
+    for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  /** immagine ridimensionata (lato lungo max) in JPEG, come parte della richiesta */
+  async function parteImmagine(blob, lato = 2048) {
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, lato / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h); bmp.close && bmp.close();
+    const jpg = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+    return { inlineData: { mimeType: 'image/jpeg', data: await blobBase64(jpg) } };
+  }
+  const parteTesto = t => ({ text: t });
+
+  const attesa = ms => new Promise(r => setTimeout(r, ms));
+
+  async function genera(cfg, modelli, parti, genConfig, opz = {}) {
+    const key = String(cfg.gemini_api_key || '').trim();
+    if (!key) throw new ErroreAI('Manca la chiave Gemini: inseriscila in Collegamenti.');
+    const corpo = JSON.stringify({ contents: [{ role: 'user', parts: parti }], generationConfig: genConfig });
+    let ultimo = '';
+    for (const m of modelli.filter(Boolean)) {
+      for (let t = 0; t < (opz.tentativi || 3); t++) {
+        let r;
+        try {
+          r = await fetch(`${base(cfg)}/models/${encodeURIComponent(m)}:generateContent`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: corpo, signal: opz.signal });
+        } catch (e) {
+          if (e.name === 'AbortError') throw new ErroreAI('Annullato.');
+          ultimo = 'Connessione con Google non riuscita: controlla internet.'; await attesa(2000 * (t + 1)); continue;
+        }
+        const testo = await r.text();
+        if (r.status === 404) { ultimo = `Il modello "${m}" non è disponibile per la tua chiave.`; break; }
+        if (r.status === 429 && /limit: 0|free_tier|FreeTier/i.test(testo))
+          throw new ErroreAI(`Il modello "${m}" non è incluso nel piano gratuito della tua chiave (limite 0). Attiva la fatturazione del progetto su Google AI Studio (con Google AI Pro/Ultra puoi usare i crediti Cloud mensili) oppure scegli un altro modello.`);
+        if ([429, 500, 502, 503, 504].includes(r.status)) { ultimo = `Google è occupato o hai raggiunto un limite (${r.status}).`; await attesa(4000 * (t + 1)); continue; }
+        if ([400, 401, 403].includes(r.status)) {
+          let msg = testo.slice(0, 300); try { msg = JSON.parse(testo).error.message; } catch (e) {}
+          throw new ErroreAI(`Google ha rifiutato la richiesta (${r.status}): ${msg}`);
+        }
+        if (!r.ok) { ultimo = `Errore ${r.status}.`; continue; }
+        const dati = JSON.parse(testo); dati._modello = m; return dati;
+      }
+    }
+    throw new ErroreAI(ultimo || 'Generazione non riuscita.');
+  }
+
+  function estrai(dati) {
+    const fb = dati.promptFeedback || {};
+    if (fb.blockReason) throw new ErroreAI(`Richiesta bloccata dai filtri di Google (${fb.blockReason}).`);
+    const c = (dati.candidates || [])[0];
+    if (!c) throw new ErroreAI('Google non ha restituito risultati.');
+    const imm = [], testi = [];
+    for (const p of ((c.content || {}).parts || [])) {
+      const d = p.inlineData || p.inline_data;
+      if (d && d.data) imm.push(d);
+      else if (p.text && !p.thought) testi.push(p.text);
+    }
+    if (!imm.length && c.finishReason && !['STOP', 'MAX_TOKENS'].includes(c.finishReason))
+      throw new ErroreAI(`Immagine non generata (motivo: ${c.finishReason}). ${testi.join(' ').slice(0, 200)}`);
+    return { imm, testo: testi.join('\n') };
+  }
+
+  function b64Blob(d) {
+    const bin = atob(d.data), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Blob([u], { type: d.mimeType || d.mime_type || 'image/png' });
+  }
+
+  async function generaImmagine(cfg, parti, aspetto = '3:4', opz = {}) {
+    const mid = cfg.modello_immagini || 'gemini-3-pro-image';
+    const modelli = [mid, ...((MODELLI[mid] || {}).riserva || [])];
+    const dati = await genera(cfg, modelli, parti, { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspetto, imageSize: opz.risoluzione || cfg.risoluzione_ai || '4K' } }, opz);
+    const { imm, testo } = estrai(dati);
+    if (!imm.length) throw new ErroreAI('Il modello ha risposto senza immagine: ' + testo.slice(0, 200));
+    return { blob: b64Blob(imm[imm.length - 1]), testo, modello: dati._modello };
+  }
+
+  async function generaJSON(cfg, parti) {
+    const dati = await genera(cfg, unici([cfg.modello_testo, ...TESTO]), parti, { responseMimeType: 'application/json', temperature: 0.1 });
+    let t = estrai(dati).testo.trim().replace(/^```json/, '').replace(/```$/, '').trim();
+    try { return JSON.parse(t); } catch (e) { throw new ErroreAI('Risposta non leggibile dal modello.'); }
+  }
+
+  async function elencoModelli(cfg) {
+    const key = String(cfg.gemini_api_key || '').trim();
+    if (!key) throw new ErroreAI('Manca la chiave.');
+    let r;
+    try { r = await fetch(`${base(cfg)}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key } }); }
+    catch (e) { throw new ErroreAI('Nessuna connessione con Google.'); }
+    const testo = await r.text();
+    if ([400, 401, 403].includes(r.status)) { let msg = ''; try { msg = JSON.parse(testo).error.message; } catch (e) {} throw new ErroreAI('Chiave non valida o non abilitata. ' + msg); }
+    if (!r.ok) throw new ErroreAI(`Risposta inattesa da Google (${r.status}).`);
+    return (JSON.parse(testo).models || []).filter(m => (m.supportedGenerationMethods || ['generateContent']).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
+  }
+
+  /** verifica la chiave: quali modelli Nano Banana e quale modello di testo puoi usare */
+  async function prova(cfg) {
+    const nomi = await elencoModelli(cfg), disp = {};
+    for (const [id, info] of Object.entries(MODELLI)) disp[id] = nomi.includes(id) || info.riserva.some(r => nomi.includes(r));
+    // altri modelli di immagini presenti sulla tua chiave (per esempio versioni uscite dopo questa app)
+    const altriImmagine = nomi.filter(n => /image|banana/i.test(n) && !/imagen|embedding|lite/i.test(n) && !MODELLI[n] && !Object.values(MODELLI).some(m => m.riserva.includes(n)));
+    const testo = TESTO.find(t => nomi.includes(t)) || nomi.find(n => /^gemini-.*flash$/.test(n) && !/image|lite|live|tts|audio/.test(n)) || '';
+    let testoOk = false, testoMsg = '';
+    if (testo) {
+      try { await genera(cfg, [testo], [parteTesto('Rispondi solo: ok')], { temperature: 0 }, { tentativi: 1 }); testoOk = true; }
+      catch (e) { testoMsg = e.message; }
+    } else testoMsg = 'Nessun modello di testo adatto trovato sulla tua chiave.';
+    return { ok: true, modelli: disp, altriImmagine, testo, testoOk, testoMsg, n: nomi.length };
+  }
+
+  function costo(cfg, nOut, nIn) {
+    const t = COSTI[cfg.modello_immagini]; if (!t) return null;
+    const o = t[cfg.risoluzione_ai || '4K']; if (o === undefined) return null;
+    return Math.round(nOut * (o + nIn * 0.0011) * 100) / 100;
+  }
+
+  // ------------------------------------------------------------- prompt
+  const VISTE = {
+    fronte: 'FRONT view: she faces the camera directly, arms relaxed at her sides.',
+    lato: 'SIDE view: true 90-degree profile (her left side towards the camera), standing naturally.',
+    retro: 'BACK view: she faces away from the camera; her face is not visible.',
+  };
+  const SCENA = 'SCENE (match the scene reference image exactly): light grey wooden parquet floor, plain off-white wall, white skirting board, bright soft diffuse daylight, realistic soft shadow on the floor. No props, no furniture, no text, no logos, no watermark. Real smartphone/camera photo look, natural colours, no beauty filter.';
+  const n = v => (VS.n ? VS.n(v) : v);
+
+  function bloccoCapo(item, vest) {
+    const difetti = String(item.difetti || '').trim(), fit = vest && vest.en.length ? vest.en.join('; ') : '';
+    const r = ['GARMENT (reproduce faithfully from the garment photos):',
+      `- Item: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', brand ' + item.marca : ''}${item.colore ? ', colour ' + item.colore : ''}${item.taglia ? ', size label ' + item.taglia : ''}.`,
+      '- Keep EXACTLY the same colour, fabric texture, knit/weave, print, logo, buttons, zips, stitching, neckline, length and cut as in the garment photos. Do not redesign or improve it.',
+      '- Show its REAL condition, do not make it look new.' + (difetti ? ` Visible defects that must remain visible: ${difetti.replace(/\n+/g, '; ')}.` : '')];
+    if (fit) r.push(`- FIT computed from the real measurements (render it honestly, do NOT tailor the garment to flatter the body): ${fit}.`);
+    return r.join('\n');
+  }
+
+  function promptProva(item, vest, prof, vista, nRif, nCapo) {
+    return [
+      'Create ONE photorealistic, honest photo for a second-hand clothing listing.',
+      `Show the SAME real woman from the person reference images (images 1-${nRif}) wearing the garment from the garment images (images ${nRif + 1}-${nRif + nCapo}).`,
+      '', 'IDENTITY (highest priority, must be preserved exactly):',
+      '- Same face and facial features, skin tone and skin texture, hair colour/length/style, body shape, proportions and weight as in the person references. Do not slim, reshape, beautify, smooth skin, change age or change body proportions.',
+      '- TATTOOS: reproduce every tattoo visible from this viewpoint in the references, same position, size, design and colour. Never add tattoos that are not in the references and never remove existing ones. If the garment covers a tattoo area, it is simply hidden.',
+      `- Body data: height ${n(prof.altezza_cm || 163)} cm, weight ${n(prof.peso_kg || 59)} kg, usual size ${prof.taglia || 'S/M'}.`,
+      '- Keep the rest of her outfit neutral and as in the references (simple basics), shoes neutral.',
+      '', bloccoCapo(item, vest), '',
+      `POSE AND FRAMING: ${VISTE[vista]} Full body from head to feet in frame (for the back view the head is seen from behind), camera at chest height, natural relaxed pose, no fashion posing.`,
+      SCENA, 'Output: a single portrait 3:4 photo. No collage, no split screen, no text.',
+    ].join('\n');
+  }
+
+  const MANICHINI = {
+    intero: 'a full-body white matte female display mannequin with a curvy figure (full bust, defined waist, wide rounded hips), standing on a discreet base, head without face details',
+    busto: 'a white matte female dress-form torso (from neck to upper thighs) with a curvy figure (full bust, defined waist, wide hips), on a slim stand, no head, no arms',
+    testa: 'a white matte female mannequin head with neck and shoulders, smooth featureless face',
+  };
+  function promptManichino(item, vest, tipo, nCapo, mm) {
+    return [
+      'Create ONE photorealistic, honest product photo for a second-hand clothing listing.',
+      `Put the garment from the garment images (images 1-${nCapo}) on ${MANICHINI[tipo]}.`,
+      `Mannequin measurements: bust ${n(mm.busto)} cm, waist ${n(mm.vita)} cm, hips ${n(mm.fianchi)} cm. The garment must drape according to its real measurements on this mannequin (do not resize the garment to fit).`,
+      '', bloccoCapo(item, vest), '',
+      'FRAMING: front view, the whole mannequin and garment visible and centred, camera at mid height.',
+      SCENA, 'Output: a single portrait 3:4 photo. No people, no collage, no text.',
+    ].join('\n');
+  }
+
+  const PROMPT_ATTRIBUTI = `You see photos of ONE second-hand item (and maybe its labels).
+Return JSON with these keys: categoria (one of: top, camicie, maglioni, giacche, vestiti, gonne, pantaloni, jeans, shorts, tute, sciarpe, cappelli, fasce, scarpe, borse, altro), tipo (short Italian noun phrase, e.g. "maglione girocollo"), marca, modello, colore (Italian), taglia, materiale (exactly as written on the care label, Italian), difetti_visibili (Italian, list), stile (1-3 Italian keywords).
+STRICT RULES: use null for anything you cannot READ or SEE clearly. Never guess brand, size or material from style. Add a key "fonti" mapping each non-null field to "etichetta" or "foto".`;
+
+  const PROMPT_COMPARABILI = `These are screenshots of second-hand marketplace search results taken by the user.
+Extract every listing visible. Return JSON: {"annunci": [{"prezzo": number (item price, WITHOUT the buyer protection fee if both are shown), "condizione": Italian condition text if visible else null, "taglia": text or null, "marca": text or null, "titolo": short text, "preferiti": integer or null}]}.
+Use null when not readable. Do not invent listings.`;
+
+  g.Gemini = { MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
+    promptProva, promptManichino, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI };
+})(self);

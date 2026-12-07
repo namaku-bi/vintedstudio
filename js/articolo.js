@@ -1,0 +1,478 @@
+/* Vinted Studio — scheda articolo: Foto, Dati, Prezzo, Annuncio, Immagini AI, Pubblica e vendi. */
+(function (g) {
+  'use strict';
+  const { esc, icon, $, $$ } = UI;
+  const V = g.V;
+  const TABS = [['foto', 'Foto'], ['dati', 'Dati'], ['prezzo', 'Prezzo'], ['annuncio', 'Annuncio'], ['ai', 'Immagini AI'], ['vendita', 'Pubblica e vendi']];
+
+  V.articolo = async function (main, args, t) {
+    const id = +args[0];
+    let st = await carica(id);
+    if (!st.a) { main.innerHTML = `<div class="card empty"><h2>Articolo non trovato</h2><p class="muted">Forse è stato eliminato.</p><a class="btn" href="#/">Torna agli articoli</a></div>`; return {}; }
+    V.articoloAperto = id;
+    const iniziale = TABS.some(x => x[0] === args[1]) ? args[1] : null;
+
+    main.innerHTML = `<div id="a-head"></div><nav class="steps" data-tour="passi" id="a-steps"></nav>
+      ${TABS.map(([k]) => `<section class="pane" id="p-${k}"></section>`).join('')}`;
+
+    let tab = iniziale || scelta(st);
+    g.vsTab = name => {
+      if (!TABS.some(x => x[0] === name)) name = 'foto';
+      tab = name;
+      TABS.forEach(([k]) => $('#p-' + k).classList.toggle('on', k === name));
+      $$('#a-steps a').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+      const h = `#/articolo/${id}/${name}`;
+      if (location.hash !== h) history.replaceState(null, '', h);
+    };
+
+    const render = { foto: pFoto, dati: pDati, prezzo: pPrezzo, annuncio: pAnnuncio, ai: pAI, vendita: pVendita };
+    V.aggiornaArticolo = async (quali) => {
+      if (!V.vivo(t)) return;
+      st = await carica(id); if (!st.a || !V.vivo(t)) return;
+      head(); steps();
+      for (const k of quali || Object.keys(render)) { const el = $('#p-' + k); el.innerHTML = ''; UI.icone(el); await render[k](el); UI.icone(el); }
+      g.vsTab(tab);
+    };
+    const ctx = () => ({ st, id, t, agg: V.aggiornaArticolo });
+
+    function head() {
+      const a = st.a, r = a.prezzo || {};
+      $('#a-head').innerHTML = `<div class="spread"><div><h1>${esc(a.titolo || 'Nuovo articolo')}</h1>
+        <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${a.stato === 'pubblicato' ? 'online' : esc(a.stato)}</span>
+        ${r.ok ? `<span class="muted">pubblica a <b>${VS.eur(r.prezzo_pubblicazione)}</b></span>` : ''}
+        ${S.prossimo(a) ? `<span class="muted">· ${esc(S.prossimo(a))}</span>` : ''}</div></div>
+        <button class="btn sec" type="button" id="a-zip">${icon('download')} Foto + testo (.zip)</button></div>`;
+      $('#a-zip').onclick = async () => {
+        try { const b = await S.zipArticolo(st.a, st.lista); UI.scarica(b, `vinted-${id}-${(st.a.titolo || 'articolo').replace(/[^\w]+/g, '_').slice(0, 40)}.zip`); }
+        catch (e) { V.errore(e); }
+      };
+    }
+    function steps() {
+      const f = fatto(st);
+      $('#a-steps').innerHTML = TABS.map(([k, l], i) => `<a href="#/articolo/${id}/${k}" data-tab="${k}" class="${f[k] ? 'done' : ''} ${k === tab ? 'on' : ''}"><span class="d">${f[k] ? '✓' : i + 1}</span>${l}${k === 'ai' ? ' <span class="muted small">(facoltativo)</span>' : ''}</a>`).join('');
+      $$('#a-steps a').forEach(x => x.addEventListener('click', e => { e.preventDefault(); g.vsTab(x.dataset.tab); x.scrollIntoView({ inline: 'center', block: 'nearest' }); }));
+    }
+
+    async function pFoto(el) { return V.paneFoto(el, ctx()); }
+    async function pDati(el) { return V.paneDati(el, ctx()); }
+    async function pPrezzo(el) { return V.panePrezzo(el, ctx()); }
+    async function pAnnuncio(el) { return V.paneAnnuncio(el, ctx()); }
+    async function pAI(el) { return V.paneAI(el, ctx()); }
+    async function pVendita(el) { return V.paneVendita(el, ctx()); }
+
+    head(); steps();
+    for (const k of Object.keys(render)) await render[k]($('#p-' + k));
+    g.vsTab(tab);
+
+    // se ci sono foto mai elaborate e nessun lavoro in corso, le elaboro
+    if (S.daElaborare(st.lista).length && !S.inAttesa.has(id) && !st.lista.some(f => f.sorgente)) {
+      S.elabora(id).then(() => V.avvisa(id)).catch(e => V.errore(e, 'Sfondi'));
+    }
+
+    return { chiave: 'articolo', tour: [
+      { sel: '[data-tour=passi]', title: "Le tappe dell'articolo", text: 'Sei schede in ordine. Il segno ✓ indica quelle complete: segui i numeri e non ti perdi nulla.' },
+      { tab: 'foto', sel: '[data-tour=galleria]', title: '1 · Foto', text: 'Le foto con lo sfondo parquet, numerate nell\'ordine per Vinted. La stella sceglie la copertina; tocca una foto per vederla grande.' },
+      { tab: 'foto', sel: '[data-tour=qa]', title: 'Controllo qualità', text: 'Per ogni foto ti dico cosa guardare. Apri "prima / dopo" e verifica che bordi e difetti siano intatti.' },
+      { tab: 'dati', sel: '[data-tour=ai-dati]', title: '2 · Dati', text: 'Gemini legge foto ed etichette e propone marca, taglia, materiale e difetti. Li confermi tu.' },
+      { tab: 'dati', sel: '[data-tour=campi]', title: 'Campi e misure', text: 'Misure prese col capo steso: servono all\'annuncio e a calcolare la vestibilità.' },
+      { tab: 'prezzo', sel: '[data-tour=comparabili]', title: '3 · Prezzo', text: 'Inserisci 8-15 articoli simili in vendita su Vinted: calcolo prezzo di pubblicazione, minimo e piano ribassi.' },
+      { tab: 'prezzo', sel: '[data-tour=screenshot]', title: 'Più veloce: screenshot', text: 'Carica gli screenshot della ricerca su Vinted e Gemini estrae i prezzi.' },
+      { tab: 'annuncio', sel: '[data-tour=testi]', title: '4 · Annuncio', text: 'Titolo, descrizione e valori dei menu di Vinted, da copiare con un tocco.' },
+      { tab: 'ai', sel: '[data-tour=prova]', title: '5 · Immagini AI', text: 'Nano Banana crea la prova su di te (fronte, lato, retro) e il manichino. Ogni immagine aspetta la tua approvazione.' },
+      { tab: 'vendita', sel: '[data-tour=pubblica]', title: '6 · Pubblica', text: 'Sul telefono: "Salva tutte le foto" le mette nella galleria in ordine; poi copi i testi e pubblichi dall\'app Vinted.' },
+      { tab: 'vendita', sel: '[data-tour=offerta]', title: 'Offerte e vendita', text: 'Scrivi l\'offerta ricevuta e ti dico come rispondere. Quando vendi registra l\'incasso: i prezzi futuri imparano dalle tue vendite.' },
+    ] };
+  };
+
+  async function carica(id) {
+    const [a, lista, cfg, rif, eventi] = await Promise.all([S.articolo(id), S.foto(id), S.cfg(), S.rif(), S.eventi(id)]);
+    if (a) S.ricalcola(a, cfg, await S.vendite(), lista); // sempre aggiornato con profilo e impostazioni correnti
+    return { a, lista, cfg, rif, eventi };
+  }
+  function fatto(st) {
+    const a = st.a, ann = a.annuncio || {};
+    return {
+      foto: st.lista.some(f => f.tipo === 'sfondo') && !S.daElaborare(st.lista).length,
+      dati: ann.campi_mancanti && !ann.campi_mancanti.length, prezzo: !!(a.prezzo && a.prezzo.ok), annuncio: !!ann.pronto,
+      ai: st.lista.some(f => f.tipo === 'ai' && f.stato === 'approvata'), vendita: ['pubblicato', 'venduto'].includes(a.stato),
+    };
+  }
+  function scelta(st) {
+    const f = fatto(st);
+    if (!f.foto) return 'foto';
+    if (!f.dati) return 'dati';
+    if (!f.prezzo) return 'prezzo';
+    return st.a.stato !== 'bozza' ? 'vendita' : 'annuncio';
+  }
+
+  // ================================================================== FOTO
+  V.paneFoto = async function (el, { st, id, t, agg }) {
+    const a = st.a, ff = S.fotoFinali(a, st.lista), da = S.daElaborare(st.lista);
+    const rep = st.lista.filter(f => (f.tipo === 'sfondo' || f.tipo === 'indossata') && f.report).sort((x, y) => (x.ordine - y.ordine));
+    const avv = rep.filter(f => f.report.avvisi.length).length;
+    el.innerHTML = `
+    ${(a.errori_caricamento || []).length ? `<div class="note bad" style="display:block"><b>Foto non caricate</b> (il browser non riesce a leggerle: rifalle o esportale in JPEG)${a.errori_caricamento.map(e => `<div class="small">• ${esc(e)}</div>`).join('')}</div>` : ''}
+    ${(a.errori_foto || []).length ? `<div class="note bad" style="display:block"><b>Foto non elaborate</b> (premi "Elabora ora" per riprovare)${a.errori_foto.map(e => `<div class="small">• ${esc(e)}</div>`).join('')}</div>` : ''}
+    ${da.length ? `<div class="note info"><span style="flex:1">${da.length} foto ${da.length === 1 ? 'deve' : 'devono'} ancora ricevere lo sfondo.</span><button class="btn sm" type="button" id="f-ora">${icon('refresh')} Elabora ora</button></div>` : ''}
+    ${a.scontorno === 'ripiego' && a.motivo_ripiego ? `<div class="note small"><span>Scontorno di ripiego (${esc(a.motivo_ripiego)}). Per bordi più precisi: <a href="#/collegamenti">Collegamenti › Scontorno</a>, poi "Rielabora".</span></div>` : ''}
+    <div class="card">
+      <div class="spread"><h2 style="margin:0">Foto finali, nell'ordine per Vinted</h2>
+        <button class="btn sec sm" type="button" id="f-rifai" ${st.lista.some(f => f.tipo === 'originale' || f.tipo === 'indossata_orig') ? '' : 'disabled'}>${icon('refresh')} Rielabora tutte</button></div>
+      <p class="small muted">Il capo è quello vero: cambia solo lo sfondo. Tocca una foto per vederla grande; la stella la mette in copertina.</p>
+      <div class="gal" data-tour="galleria">${ff.length ? ff.map(x => `<div class="ph">
+        <img data-mini="${x.f.id}" alt="foto ${x.n}" loading="lazy">
+        <span class="n">${x.n}${x.n === 1 ? ' · copertina' : ''}</span>
+        ${x.n !== 1 && x.f.tipo !== 'ai' && !x.grezza ? `<button class="btn sec icon sm cover" type="button" data-cop="${S.chiaveFoto(x.f)}" title="Usa come copertina" aria-label="Usa come copertina">${icon('star')}</button>` : ''}
+        ${x.grezza ? '<span class="chip warn badge">da elaborare</span>' : ''}
+        <div class="bar"><span class="muted">${esc(x.tipo)}</span><span class="row" style="gap:4px">
+          <button class="btn ghost icon sm" type="button" data-dl="${x.f.id}" aria-label="Scarica" title="Scarica">${icon('download')}</button>
+          <button class="btn ghost icon sm" type="button" data-rm="${x.f.tipo === 'ai' ? x.f.id : S.chiaveFoto(x.f)}" aria-label="Elimina" title="Elimina">${icon('trash')}</button></span></div>
+      </div>`).join('') : '<p class="muted">Nessuna foto: aggiungile qui sotto.</p>'}</div>
+    </div>
+    ${rep.length ? `<div class="card" data-tour="qa">
+      <div class="spread"><h2 style="margin:0">Controllo qualità</h2><span class="chip ${avv ? 'warn' : 'ok'}">${avv ? avv + ' da guardare' : 'tutto ok'}</span></div>
+      <p class="small muted">Apri "prima / dopo" per controllare che bordi e difetti siano intatti.</p>
+      <div class="scroll"><table><tr><th>Foto</th><th>Sfondo</th><th class="right">Luce</th><th>Cosa controllare</th><th></th></tr>
+      ${rep.map(f => { const r = f.report; return `<tr><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : 'ripiego'}</div></td>
+        <td>${r.sfondo_sostituito ? '<span class="chip ok">sostituito</span>' : '<span class="chip bad">no</span>'}</td>
+        <td class="right mono">×${String(r.guadagno).replace('.', ',')}</td>
+        <td class="small">${r.avvisi.length ? r.avvisi.map(w => `<div>• ${esc(w)}</div>`).join('') : '<span class="muted">niente</span>'}</td>
+        <td class="nowrap">${f.confronto ? `<button class="btn ghost sm" type="button" data-pd="${f.id}">prima / dopo</button>` : ''}</td></tr>`; }).join('')}
+      </table></div>
+      <p class="small muted" style="margin-top:10px">Foto troppo chiare o scure? Regola la luce in <a href="#/impostazioni">Impostazioni › Sfondo e luce</a> e premi "Rielabora tutte".</p></div>` : ''}
+    <div class="card flat"><h2>Aggiungi foto</h2>
+      <div class="grid g2"><div><label class="lab">Altre foto dell'articolo</label>${V.fileBtn('f-add-capo', 'Scegli foto')}</div>
+        <div><label class="lab">Foto indossate vere</label>${V.fileBtn('f-add-ind', 'Scegli foto')}</div></div>
+      <p style="margin:12px 0 0"><button class="btn sec sm" type="button" id="f-add">${icon('upload')} Carica ed elabora</button></p></div>`;
+
+    V.fileInfo(el);
+    const perId = new Map(st.lista.map(f => [f.id, f]));
+    $$('[data-mini]', el).forEach(im => { const f = perId.get(+im.dataset.mini); im.src = UI.url(f.mini || f.blob); im.onclick = () => UI.lightbox(UI.url(f.blob), f.nome); });
+    $$('[data-pd]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.pd); UI.lightbox(UI.url(f.confronto), 'prima / dopo'); });
+    $$('[data-dl]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.dl); UI.scarica(f.blob, f.nome); });
+    $$('[data-cop]', el).forEach(b => b.onclick = async () => { await S.aggiornaCalcoli(id, x => { x.copertina = +b.dataset.cop; }); agg(['foto', 'vendita']); });
+    $$('[data-rm]', el).forEach(b => b.onclick = async () => {
+      if (!await UI.conferma('Eliminare la foto?', 'Elimino la foto e la sua versione con lo sfondo.', 'Elimina', true)) return;
+      await S.eliminaFoto(id, +b.dataset.rm); await S.aggiornaCalcoli(id); agg(['foto', 'ai', 'vendita', 'annuncio']);
+    });
+    const lancia = opz => { S.elabora(id, opz).then(() => agg(['foto', 'vendita', 'annuncio', 'ai'])).catch(e => V.errore(e, 'Sfondi')); };
+    if ($('#f-ora', el)) $('#f-ora', el).onclick = () => lancia({ ids: da.map(f => f.id) });
+    $('#f-rifai', el).onclick = () => lancia({});
+    $('#f-add', el).onclick = async () => {
+      const c = $('#f-add-capo', el).files, i = $('#f-add-ind', el).files;
+      if (!c.length && !i.length) { UI.toast('Scegli prima le foto.', 'warn'); return; }
+      const r1 = await S.aggiungiOriginali(id, c, 'originale'), r2 = await S.aggiungiOriginali(id, i, 'indossata_orig');
+      const err = r1.errori.concat(r2.errori);
+      await S.aggiornaCalcoli(id, x => { x.errori_caricamento = err; });
+      if (err.length) UI.toast('Non caricate: ' + err.join(' · '), 'bad');
+      agg(['foto']);
+      lancia({ ids: r1.nuovi.concat(r2.nuovi) });
+    };
+  };
+
+  // ================================================================== DATI
+  V.paneDati = async function (el, { st, id, agg }) {
+    const a = st.a, c = a.campi || {}, cfg = st.cfg, sg = a.suggerimenti;
+    const sugg = sg && Object.entries(sg).filter(([k, v]) => k !== 'fonti' && v && (!Array.isArray(v) || v.length));
+    el.innerHTML = `
+    <div class="card" data-tour="ai-dati">
+      <div class="spread"><div><h2 style="margin:0">Compila con l'AI</h2><p class="small muted" style="margin:4px 0 0">Gemini legge foto ed etichette e propone i campi. Li confermi tu: nulla viene salvato da solo.</p></div>
+        <button class="btn sec" type="button" id="d-ai" ${cfg.gemini_api_key ? '' : 'disabled title="Collega Gemini in Collegamenti"'}>${icon('spark')} Leggi foto ed etichette</button></div>
+      ${sugg && sugg.length ? `<div class="note info" style="display:block;margin-top:12px"><b>Proposte da controllare</b>
+        ${sugg.map(([k, v]) => `<div class="small">${esc(k.replace(/_/g, ' '))}: <b>${esc(Array.isArray(v) ? v.join(', ') : v)}</b>${sg.fonti && sg.fonti[k] ? ` <span class="muted">(da ${esc(sg.fonti[k])})</span>` : ''}</div>`).join('')}
+        <button class="btn sm" type="button" id="d-applica" style="margin-top:10px">Inserisci nei campi qui sotto</button></div>` : ''}
+    </div>
+    <div class="card" data-tour="campi">
+      <div class="grid g4">
+        <div><label class="lab" for="d_cat">Categoria</label><select id="d_cat">${V.opzioni(VS.CATEGORIE, c.categoria || 'altro')}</select></div>
+        ${V.campo('d_tipo', 'Tipo', c.tipo, 'placeholder="maglione girocollo"')}
+        ${V.campo('d_marca', 'Marca', c.marca, 'placeholder="o &quot;senza marca&quot;"')}
+        ${V.campo('d_modello', 'Modello / linea', c.modello)}
+        ${V.campo('d_colore', 'Colore', c.colore)}
+        ${V.campo('d_taglia', 'Taglia (da etichetta)', c.taglia)}
+        <div><label class="lab" for="d_cond">Condizioni</label><select id="d_cond">${V.opzioni(VS.CONDIZIONI, VS.normCond(c.condizione))}</select></div>
+        ${V.campo('d_mat', 'Materiale (da etichetta)', c.materiale, 'placeholder="100% cotone"')}
+      </div>
+      <div class="grid g2" style="margin-top:14px">
+        <div><label class="lab" for="d_dif">Difetti, uno per riga (essere onesti evita le contestazioni)</label><textarea id="d_dif" placeholder="leggero pilling sotto le maniche (foto 4)">${esc(c.difetti || '')}</textarea></div>
+        <div><label class="lab" for="d_note">Note aggiuntive per l'annuncio</label><textarea id="d_note">${esc(c.note || '')}</textarea></div>
+      </div>
+      <div class="grid g4" style="margin-top:14px">
+        ${V.campo('d_stile', 'Stile / parole chiave', c.stile, 'placeholder="minimal, y2k"')}
+        ${V.campo('d_dett', 'Dettaglio per il titolo', c.dettaglio_titolo, 'placeholder="bottoni dorati"')}
+        ${V.numero('d_costo', "Costo d'acquisto € (reselling)", a.costo_acquisto)}
+        ${V.numero('d_listino', 'Prezzo da nuovo € (se lo sai)', a.prezzo_listino)}
+      </div>
+      <h3>Misure del capo steso, in cm</h3>
+      <div class="grid g4" id="d_mis">${Object.entries(VS.MISURE).map(([k, l]) => `<div class="misura" data-k="${k}">${k === 'taglia_eu' ? V.campo('m_' + k, l, (c.misure || {})[k]) : V.numero('m_' + k, l, (c.misure || {})[k])}</div>`).join('')}</div>
+      <p style="margin:16px 0 0"><button class="btn" type="button" id="d-salva">${icon('check')} Salva e aggiorna annuncio</button></p>
+    </div>`;
+    const mostra = () => { const req = VS.cat($('#d_cat', el).value)[2]; $$('.misura', el).forEach(e => e.style.display = req.includes(e.dataset.k) ? '' : 'none'); };
+    $('#d_cat', el).onchange = mostra; mostra();
+    $('#d-ai', el).onclick = async () => {
+      await salva(false); // non perdere quello che hai già scritto
+      S.precompila(id).then(() => agg(['dati'])).catch(e => V.errore(e, 'Gemini'));
+    };
+    if ($('#d-applica', el)) $('#d-applica', el).onclick = () => {
+      const set = (sel, v) => { const e = $(sel, el); if (e && v) { e.value = Array.isArray(v) ? v.join(', ') : v; e.style.borderColor = 'var(--acc)'; } };
+      if (sg.categoria && VS.CATEGORIE[sg.categoria]) { $('#d_cat', el).value = sg.categoria; mostra(); }
+      set('#d_tipo', sg.tipo); set('#d_marca', sg.marca); set('#d_modello', sg.modello); set('#d_colore', sg.colore);
+      set('#d_taglia', sg.taglia); set('#d_mat', sg.materiale); set('#d_stile', sg.stile);
+      if (sg.difetti_visibili && [].concat(sg.difetti_visibili).length) { const e = $('#d_dif', el); e.value = (e.value ? e.value + '\n' : '') + [].concat(sg.difetti_visibili).join('\n'); e.style.borderColor = 'var(--acc)'; }
+      $('#d-applica', el).textContent = 'Inseriti: controlla i campi evidenziati e salva';
+    };
+    async function salva(avvisa) {
+      const req = VS.cat($('#d_cat', el).value)[2], mis = {};
+      for (const k of Object.keys(VS.MISURE)) { const v = V.leggi('m_' + k); if (v && req.includes(k)) mis[k] = k === 'taglia_eu' ? v : VS.num(v); }
+      const campi = { categoria: $('#d_cat', el).value, tipo: V.leggi('d_tipo'), marca: V.leggi('d_marca'), modello: V.leggi('d_modello'), colore: V.leggi('d_colore'), taglia: V.leggi('d_taglia'),
+        condizione: $('#d_cond', el).value, materiale: V.leggi('d_mat'), difetti: $('#d_dif', el).value.trim(), note: $('#d_note', el).value.trim(), stile: V.leggi('d_stile'), dettaglio_titolo: V.leggi('d_dett'), misure: mis };
+      const a2 = await S.aggiornaCalcoli(id, x => { x.campi = campi; x.costo_acquisto = V.leggiNum('d_costo'); x.prezzo_listino = V.leggiNum('d_listino'); });
+      if (!avvisa) return;
+      const manc = (a2.annuncio || {}).campi_mancanti || [];
+      UI.toast(manc.length ? `Salvato. Manca ancora: ${manc.join(', ')}.` : 'Salvato: annuncio aggiornato.', manc.length ? 'warn' : 'ok');
+      agg(['annuncio', 'prezzo', 'ai', 'vendita']);
+    }
+    $('#d-salva', el).onclick = () => salva(true);
+  };
+
+  // ================================================================== PREZZO
+  V.panePrezzo = async function (el, { st, id, agg }) {
+    const a = st.a, r = a.prezzo || {}, cfg = st.cfg, prop = a.comparabili_proposti || [];
+    el.innerHTML = `
+    ${r.ok ? `<div class="card" data-tour="prezzi">
+      <div class="price">
+        <div><span class="small muted">Vendita rapida</span><b>${VS.eur(r.rapido)}</b><span class="small muted">incasso atteso</span></div>
+        <div class="main"><span class="small">Pubblica a</span><b>${VS.eur(r.prezzo_pubblicazione)}</b><span class="small">obiettivo ${VS.eur(r.equilibrato)} · minimo ${VS.eur(r.prezzo_minimo)}</span></div>
+        <div><span class="small muted">Massimo</span><b>${VS.eur(r.massimo)}</b><span class="small muted">più lento</span></div>
+      </div>
+      <p class="small muted" style="margin-top:12px">Il compratore vedrà circa <b>${VS.eur(r.totale_acquirente)}</b> con la protezione acquisti · affidabilità <b>${esc(r.affidabilita)}</b> (${r.n_comparabili} articoli simili) · correzione ×${String(r.k_correzione).replace('.', ',')} (${esc(r.k_origine)}).</p>
+      ${r.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
+      <h3>Piano ribassi</h3>
+      <div class="scroll"><table>${r.piano_ribassi.map(s => `<tr><td class="nowrap">Giorno ${s.giorno}</td><td class="right nowrap"><b>${VS.eur(s.prezzo)}</b></td><td class="small">${esc(s.azione)}</td></tr>`).join('')}</table></div>
+    </div>` : `<div class="note"><span>${esc(r.messaggio || 'Aggiungi qui sotto gli articoli simili in vendita su Vinted.')}</span></div>`}
+    <div class="card" data-tour="comparabili">
+      <div class="spread"><h2 style="margin:0">Articoli simili in vendita</h2><span class="small muted">meglio 8-15</span></div>
+      <p class="small muted">Cerca su Vinted lo stesso articolo (o molto simile) e inserisci il prezzo <b>senza</b> la protezione acquisti. Costo d'acquisto e prezzo da nuovo si inseriscono nella scheda Dati.</p>
+      <div class="scroll"><table class="comps" id="tc"><tr><th>Prezzo €</th><th>Condizioni</th><th>Stesso modello</th><th>Stessa taglia</th><th>Giorni online</th><th>Preferiti</th><th></th></tr></table></div>
+      <div class="row" style="margin-top:10px"><button class="btn sec sm" type="button" id="c-add">${icon('plus')} Aggiungi riga</button>
+        <button class="btn ghost sm" type="button" id="c-incolla">Incolla da testo</button></div>
+      <div id="c-box"></div>
+      <p style="margin:14px 0 0"><button class="btn" type="button" id="c-calc">${icon('check')} Calcola il prezzo</button></p>
+    </div>
+    <div class="card" data-tour="screenshot"><h2>Oppure: leggi gli articoli da screenshot</h2>
+      <p class="small muted">Fai screenshot dei risultati di ricerca su Vinted e caricali: Gemini estrae i prezzi, tu controlli e aggiungi.</p>
+      ${prop.length ? `<div class="note info" style="display:block"><b>Letti dagli screenshot (${prop.length})</b>
+        <div class="scroll"><table class="small" style="margin-top:6px"><tr><th></th><th class="right">Prezzo</th><th>Condizioni</th><th>Preferiti</th><th>Annuncio</th></tr>
+        ${prop.map((x, i) => `<tr><td><input type="checkbox" data-pp="${i}" checked aria-label="usa"></td><td class="right">${VS.eur(x.p)}</td><td>${esc(x.c)}</td><td>${esc(x.f)}</td><td>${esc(x.testo)}</td></tr>`).join('')}</table></div>
+        <button class="btn sm" type="button" id="c-prop" style="margin-top:8px">Aggiungi i selezionati alla tabella</button></div>` : ''}
+      <div class="row"><div style="flex:1">${V.fileBtn('c-shot', 'Scegli screenshot')}</div>
+        <button class="btn sec" type="button" id="c-estrai" ${cfg.gemini_api_key ? '' : 'disabled title="Collega Gemini in Collegamenti"'}>${icon('spark')} Estrai</button></div>
+    </div>
+    ${r.dettaglio && r.dettaglio.length ? `<details class="acc"><summary>Come ho calcolato (dettaglio)</summary><div><div class="scroll"><table>
+      <tr><th class="right">Prezzo</th><th>Condizioni</th><th class="right">Riportato alle tue</th><th class="right">Peso</th><th>Note</th></tr>
+      ${r.dettaglio.map(d => `<tr><td class="right">${VS.eur(d.prezzo)}</td><td>${esc(d.condizione)}</td><td class="right">${VS.eur(d.normalizzato)}</td><td class="right">${String(d.peso).replace('.', ',')}</td><td class="small">${esc(d.note)}</td></tr>`).join('')}
+      </table></div><p class="small muted">Gli annunci in vendita sovrastimano il prezzo reale: quelli giusti spariscono in fretta. Per questo si applica una correzione, che si calibra sulle tue vendite.</p></div></details>` : ''}`;
+
+    V.fileInfo(el);
+    const tb = $('#tc', el);
+    const riga = (x = {}) => {
+      const tr = tb.insertRow();
+      tr.innerHTML = `<td><input type="text" inputmode="decimal" class="p" style="width:90px" aria-label="prezzo"></td>
+        <td><select class="c" aria-label="condizioni">${V.opzioni(VS.CONDIZIONI, VS.normCond(x.c))}</select></td>
+        <td><input type="checkbox" class="m" aria-label="stesso modello"></td><td><input type="checkbox" class="t" aria-label="stessa taglia"></td>
+        <td><input type="text" inputmode="numeric" class="g" style="width:76px" aria-label="giorni online"></td><td><input type="text" inputmode="numeric" class="f" style="width:76px" aria-label="preferiti"></td>
+        <td class="x"><button type="button" class="btn ghost icon sm" aria-label="Rimuovi">×</button></td>`;
+      tr.querySelector('.p').value = x.p != null && x.p !== '' ? String(x.p).replace('.', ',') : '';
+      tr.querySelector('.m').checked = !!x.m; tr.querySelector('.t').checked = !!x.t;
+      tr.querySelector('.g').value = x.g ?? ''; tr.querySelector('.f').value = x.f ?? '';
+      tr.querySelector('button').onclick = () => tr.remove();
+    };
+    const si = v => /^(si|sì|s|y|yes|1|x|true|vero)$/i.test(String(v || '').trim());
+    const testo = s => s.split(/\n+/).map(r => r.split(/[;\t]/)).filter(r => /\d/.test(r[0] || ''))
+      .map(r => ({ p: (r[0] || '').trim().replace(/[€\s]/g, ''), c: r[1], m: si(r[2]), t: si(r[3]), g: (r[4] || '').trim(), f: (r[5] || '').trim() }));
+    const righe = () => [...tb.rows].slice(1).map(tr => ({ p: VS.num(tr.querySelector('.p').value.replace(/[€\s]/g, '')), c: tr.querySelector('.c').value,
+      m: tr.querySelector('.m').checked, t: tr.querySelector('.t').checked, g: VS.num(tr.querySelector('.g').value), f: VS.num(tr.querySelector('.f').value) })).filter(x => x.p > 0);
+    const iniziali = a.comparabili || [];
+    (iniziali.length ? iniziali : [{}, {}, {}]).forEach(riga);
+    $('#c-add', el).onclick = () => riga();
+    $('#c-incolla', el).onclick = () => {
+      const box = $('#c-box', el);
+      box.innerHTML = `<div class="note info" style="display:block;margin-top:10px"><label class="lab" for="c-txt">Una riga per annuncio: prezzo; condizioni; stesso modello si/no; stessa taglia si/no; giorni; preferiti</label><textarea id="c-txt"></textarea><button type="button" class="btn sm" style="margin-top:8px">Aggiungi</button></div>`;
+      box.querySelector('button').onclick = () => { testo($('#c-txt', el).value).forEach(riga); box.innerHTML = ''; };
+    };
+    if ($('#c-prop', el)) $('#c-prop', el).onclick = () => {
+      // tolgo le righe vuote iniziali
+      [...tb.rows].slice(1).forEach(tr => { if (!tr.querySelector('.p').value.trim()) tr.remove(); });
+      $$('[data-pp]', el).forEach(c => { if (c.checked) riga(prop[+c.dataset.pp]); });
+      $('#c-prop', el).textContent = 'Aggiunti ✓ (segna modello e taglia, poi Calcola)';
+    };
+    $('#c-calc', el).onclick = async () => {
+      const rr = righe();
+      await S.aggiornaCalcoli(id, x => { x.comparabili = rr; });
+      UI.toast(rr.length ? `Prezzo calcolato su ${rr.length} articoli simili.` : 'Nessun prezzo inserito.', rr.length ? 'ok' : 'warn');
+      agg(['prezzo', 'annuncio', 'ai', 'vendita']);
+    };
+    $('#c-estrai', el).onclick = async () => {
+      const f = $('#c-shot', el).files; if (!f.length) { UI.toast('Scegli prima gli screenshot.', 'warn'); return; }
+      await S.aggiornaCalcoli(id, x => { x.comparabili = righe(); }); // non perdere le righe già scritte
+      S.screenshot(id, f).then(() => agg(['prezzo', 'annuncio', 'vendita'])).catch(e => V.errore(e, 'Gemini'));
+    };
+  };
+
+  // ================================================================== ANNUNCIO
+  V.paneAnnuncio = async function (el, { st }) {
+    const a = st.a, ann = a.annuncio || {}, c = a.campi || {}, r = a.prezzo || {};
+    const menu = [['Categoria', ann.categoria_vinted], ['Marca', c.marca], ['Taglia', c.taglia], ['Condizioni', VS.CONDIZIONI[VS.normCond(c.condizione)]], ['Colore', c.colore], ['Materiale', c.materiale], ['Prezzo', r.ok ? String(r.prezzo_pubblicazione).replace('.', ',') : '']];
+    el.innerHTML = `<div class="card" data-tour="testi">
+      ${(ann.campi_mancanti || []).length ? `<div class="note"><span>Da completare nella scheda Dati: ${esc(ann.campi_mancanti.join(', '))}</span></div>` : ''}
+      <div class="copyrow"><b>Titolo</b><button class="btn sec sm" type="button" data-copia="t">${icon('copy')} Copia</button></div>
+      <pre class="out" id="t_tit">${esc(ann.titolo || '')}</pre>
+      <div class="copyrow"><b>Descrizione</b><button class="btn sec sm" type="button" data-copia="d">${icon('copy')} Copia</button></div>
+      <pre class="out" id="t_desc">${esc(ann.descrizione || '')}</pre>
+      ${((a.vestibilita || {}).avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
+    </div>
+    <div class="card"><h2>Valori da scegliere nei menu di Vinted</h2>
+      <dl class="kv">${menu.map(([k, v], i) => `<dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">–</span>'}</dd><dd>${v ? `<button class="btn ghost sm" type="button" data-mv="${i}">${icon('copy')}</button>` : ''}</dd>`).join('')}</dl>
+      <p class="small muted" style="margin-top:10px">Il percorso di categoria è indicativo: Vinted cambia i menu ogni tanto, scegli la voce più vicina.</p></div>`;
+    $$('[data-copia]', el).forEach(b => b.onclick = () => UI.copia(b.dataset.copia === 't' ? ann.titolo || '' : ann.descrizione || '', b));
+    $$('[data-mv]', el).forEach(b => b.onclick = () => UI.copia(String(menu[+b.dataset.mv][1]), b));
+  };
+
+  // ================================================================== IMMAGINI AI
+  V.paneAI = async function (el, { st, id, agg }) {
+    const a = st.a, cfg = st.cfg, rif = st.rif, r = a.prezzo || {};
+    const ai = st.lista.filter(f => f.tipo === 'ai').sort((x, y) => x.ordine - y.ordine);
+    const nCapo = Math.min(st.lista.filter(f => f.tipo === 'sfondo').length || st.lista.filter(f => f.tipo === 'originale').length, +cfg.max_foto_capo_ai || 6);
+    const nRif = S.VISTE.filter(v => rif[v]).length;
+    const cP = Gemini.costo(cfg, 3, nRif + nCapo + 1), cM = Gemini.costo(cfg, 1, nCapo + 1);
+    const usd = v => v === null ? 'da verificare' : '≈ ' + v.toFixed(2).replace('.', ',') + ' $';
+    const man = VS.cat((a.campi || {}).categoria)[1], nome = Gemini.nomeModello(cfg.modello_immagini);
+    const capo0 = st.lista.filter(f => f.tipo === 'sfondo').sort((x, y) => x.ordine - y.ordine)[0] || st.lista.find(f => f.tipo === 'originale');
+    el.innerHTML = `
+    <div class="note"><span><b>Queste non sono foto vere:</b> il modello ricostruisce te e il capo, e nessun modello garantisce al 100% volto, tatuaggi e vestibilità identici. Approva solo dopo il confronto. Quelle approvate vengono dichiarate nell'annuncio.</span></div>
+    ${cfg.gemini_api_key ? '' : '<div class="note bad"><span>Gemini non è collegato. <a href="#/collegamenti">Collega il tuo account</a> per usare Nano Banana.</span></div>'}
+    ${r.ok && cP !== null && cM !== null && r.equilibrato < cfg.soglia_valore_ai ? `<div class="note small"><span>Prezzo atteso ${VS.eur(r.equilibrato)}: le 4 immagini costano circa ${(cP + cM).toFixed(2).replace('.', ',')} $. Valuta se ne vale la pena.</span></div>` : ''}
+    <div class="grid g2">
+      <div class="card" data-tour="prova"><h2>Prova virtuale su di te</h2>
+        <div class="row">${S.VISTE.map(v => `<label class="check"><input type="checkbox" data-v="${v}" ${rif[v] ? 'checked' : ''}> ${v}${rif[v] ? '' : ' <span class="chip bad">manca la tua foto</span>'}</label>`).join('')}</div>
+        ${nRif < 3 ? '<p class="small"><a href="#/impostazioni">Aggiungi le tue foto in Impostazioni</a></p>' : ''}
+        <p class="small muted">${esc(nome)} · ${esc(cfg.risoluzione_ai)} · costo stimato ${usd(cP)}</p>
+        <button class="btn" type="button" id="ai-prova" ${cfg.gemini_api_key && rif.fronte ? '' : 'disabled'}>${icon('spark')} Genera le viste</button></div>
+      <div class="card" data-tour="manichino"><h2>Manichino bianco formoso</h2>
+        <label class="lab" for="ai-tipo">Tipo</label>
+        <select id="ai-tipo"><option value="">automatico (${man || 'non previsto per questa categoria'})</option><option value="intero">intero</option><option value="busto">busto</option><option value="testa">testa</option></select>
+        <p class="small muted" style="margin-top:10px">${esc(nome)} · costo stimato ${usd(cM)}</p>
+        <button class="btn" type="button" id="ai-man" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Genera manichino</button></div>
+    </div>
+    <div id="ai-lista">${ai.map(x => `<div class="card">
+      <div class="spread"><h2 style="margin:0">${esc(String(x.vista).replace(/_/g, ' '))}</h2>
+        <span class="chip ${{ approvata: 'ok', rifiutata: 'bad', errore: 'bad' }[x.stato] || 'warn'}">${esc(String(x.stato).replace(/_/g, ' '))}</span></div>
+      ${(x.avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
+      ${x.blob ? `<div class="side-by" style="margin-top:12px">
+        <figure><figcaption>Generata · ${x.w}×${x.h} · ${esc(x.modello || '')}</figcaption><img data-ai="${x.id}" alt="immagine generata"></figure>
+        <figure><figcaption>Da confrontare</figcaption><img data-cf="${x.id}" alt="riferimento"></figure></div>
+      <p class="small" style="margin-top:10px">Controlla: volto · ogni tatuaggio · corporatura · colore e stampa del capo · difetti · lunghezza.</p>
+      <div class="row">
+        ${x.stato !== 'approvata' ? `<button class="btn sm" type="button" data-st="approvata" data-id="${x.id}">${icon('check')} Approva</button>` : ''}
+        ${x.stato !== 'rifiutata' ? `<button class="btn sec sm" type="button" data-st="rifiutata" data-id="${x.id}">Rifiuta</button>` : ''}
+        <button class="btn ghost sm" type="button" data-png="${x.id}">${icon('download')} PNG</button>
+        <button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Rigenera</button></div>` : `<div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Riprova</button></div>`}
+    </div>`).join('')}</div>`;
+    const perId = new Map(ai.map(f => [f.id, f]));
+    $$('[data-ai]', el).forEach(im => { const f = perId.get(+im.dataset.ai); im.src = UI.url(f.mini || f.blob); im.onclick = () => UI.lightbox(UI.url(f.blob)); });
+    $$('[data-cf]', el).forEach(im => {
+      const f = perId.get(+im.dataset.cf), b = rif[f.vista] || (capo0 && (capo0.mini || capo0.blob));
+      if (b) { im.src = UI.url(b); im.onclick = () => UI.lightbox(UI.url(rif[f.vista] || capo0.blob)); } else im.replaceWith(Object.assign(document.createElement('p'), { className: 'muted small', textContent: 'nessun riferimento' }));
+    });
+    $$('[data-st]', el).forEach(b => b.onclick = async () => { await S.statoAI(id, +b.dataset.id, b.dataset.st); agg(['ai', 'foto', 'annuncio', 'vendita']); });
+    $$('[data-png]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.png); UI.scarica(f.blob, `${f.vista}.${/png/.test(f.blob.type) ? 'png' : 'jpg'}`); });
+    const prova = viste => S.prova(id, viste).then(() => agg(['ai'])).catch(e => V.errore(e, 'Prova virtuale'));
+    const mani = tipo => S.manichino(id, tipo).then(() => agg(['ai'])).catch(e => V.errore(e, 'Manichino'));
+    $('#ai-prova', el).onclick = () => { const v = $$('[data-v]', el).filter(c => c.checked).map(c => c.dataset.v); if (!v.length) { UI.toast('Scegli almeno una vista.', 'warn'); return; } prova(v); };
+    $('#ai-man', el).onclick = () => mani($('#ai-tipo', el).value || null);
+    $$('[data-rigen]', el).forEach(b => b.onclick = () => { const v = b.dataset.rigen; v.startsWith('manichino_') ? mani(v.slice(10)) : prova([v]); });
+  };
+
+  // ================================================================== PUBBLICA E VENDI
+  V.paneVendita = async function (el, { st, id, agg }) {
+    const a = st.a, r = a.prezzo || {}, ann = a.annuncio || {};
+    const ff = S.fotoFinali(a, st.lista).filter(x => !x.grezza);
+    const offerte = st.eventi.filter(e => e.tipo === 'offerta').sort((x, y) => y.id - x.id);
+    const vendita = st.eventi.find(e => e.tipo === 'vendita');
+    const files = () => ff.map(x => new File([x.f.blob], `${String(x.n).padStart(2, '0')}_${x.f.nome}`.replace(/[^\w.-]+/g, '_'), { type: x.f.blob.type || 'image/jpeg' }));
+    const tel = /Android|iP(hone|ad)/.test(navigator.userAgent) || matchMedia('(max-width: 900px)').matches;
+    el.innerHTML = `
+    <div class="card" data-tour="pubblica"><h2>Pubblica</h2>
+      ${ann.pronto ? '' : '<div class="note small"><span>L\'annuncio non è ancora completo: guarda la scheda Annuncio.</span></div>'}
+      <div class="big-actions">
+        <button class="btn" type="button" id="v-share" ${ff.length ? '' : 'disabled'}>${icon('share')} ${tel ? 'Salva tutte le foto sul telefono' : 'Condividi le foto'} (${ff.length})</button>
+        <button class="btn sec" type="button" id="v-zip" ${ff.length ? '' : 'disabled'}>${icon('download')} Scarica foto + testo (.zip)</button>
+        <button class="btn sec" type="button" data-cp="t">${icon('copy')} Copia titolo</button>
+        <button class="btn sec" type="button" data-cp="d">${icon('copy')} Copia descrizione</button>
+      </div>
+      <ol class="small check-list" style="margin-top:14px">
+        <li>${tel ? 'Tocca "Salva tutte le foto" e scegli <b>Salva immagini</b> (iPhone) o la Galleria: finiscono in ordine.' : 'Scarica lo .zip, oppure apri questa app dal telefono per salvare le foto direttamente in galleria.'}</li>
+        <li>Apri l'app Vinted › <b>Vendi</b> e scegli le foto nell'ordine numerato (la 1 è la copertina).</li>
+        <li>Incolla titolo e descrizione; scegli i valori dei menu (li trovi nella scheda Annuncio).</li>
+        <li>Prezzo: <b>${r.ok ? VS.eur(r.prezzo_pubblicazione) : 'calcolalo nella scheda Prezzo'}</b>. Poi torna qui e premi "L'ho pubblicato".</li></ol>
+      <p class="small muted">Le foto si possono anche salvare una alla volta dalla scheda Foto.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card" data-tour="pubblicato"><h2>1 · L'ho pubblicato</h2>
+        ${V.numero('v_prezzo', 'Prezzo pubblicato €', a.prezzo_pubblicato || r.prezzo_pubblicazione || '')}
+        <div style="margin-top:10px"><label class="lab" for="v_data">Data</label><input type="date" id="v_data" value="${esc(a.data_pubblicazione || VS.oggi())}"></div>
+        <p style="margin:12px 0 0"><button class="btn sm" type="button" id="v-pub">Salva</button></p></div>
+      <div class="card" data-tour="offerta"><h2>2 · Offerta ricevuta</h2>
+        ${V.numero('v_off', 'Importo offerto €', '')}
+        <p style="margin:12px 0 8px"><button class="btn sm" type="button" id="v-offb">Cosa rispondo?</button></p>
+        <div id="v-off-esito"></div>
+        ${offerte.slice(0, 4).map(o => `<div class="small muted">${esc(o.data)} · ${VS.eur(o.importo)} → ${esc(o.consiglio)}</div>`).join('')}</div>
+      <div class="card" data-tour="venduto"><h2>3 · Venduto</h2>
+        ${vendita ? `<div class="note ok small"><span>Venduto il ${esc(vendita.data)} a ${VS.eur(vendita.prezzo_finale)}${vendita.giorni_vendita !== null ? ` dopo ${vendita.giorni_vendita} giorni` : ''}.</span></div>` : ''}
+        ${V.numero('v_fin', 'Incasso finale €', vendita ? vendita.prezzo_finale : '')}
+        <div class="note small" style="display:block"><b>Prima di spedire</b>: foto e video del capo da ogni lato, video continuo dell'imballaggio, foto del pacco con l'etichetta. Conserva tutto finché la vendita è chiusa.</div>
+        <label class="check"><input type="checkbox" id="v_doc" ${vendita && vendita.spedizione_documentata ? 'checked' : ''}> ho documentato la spedizione</label>
+        <label class="check"><input type="checkbox" id="v_cont" ${vendita && vendita.contestazione ? 'checked' : ''}> c'è stata una contestazione</label>
+        <p style="margin:10px 0 0"><button class="btn sm" type="button" id="v-vend">${vendita ? 'Aggiorna vendita' : 'Registra vendita'}</button></p></div>
+    </div>
+    <details class="acc"><summary>Ho messo in evidenza l'annuncio (bump)</summary><div>
+      <div class="grid g4">${V.numero('b_costo', 'Costo €', '')}${V.numero('b_prima', 'Visite prima', '')}${V.numero('b_dopo', 'Visite dopo', '')}
+        <div><label class="check" style="margin-top:26px"><input type="checkbox" id="b_7"> venduto entro 7 gg</label></div></div>
+      <button class="btn sec sm" type="button" id="b-salva" style="margin-top:10px">Salva</button></div></details>
+    <div class="row" style="margin-top:20px">
+      ${a.stato === 'pubblicato' ? `<button class="btn ghost sm" type="button" id="v-ritira">Ritirato da Vinted</button>` : ''}
+      <button class="btn ghost sm" type="button" id="v-del">${icon('trash')} Elimina articolo</button></div>`;
+
+    $('#v-share', el).onclick = async () => {
+      const fl = files();
+      const res = await UI.condividi(fl, a.titolo || 'Foto Vinted');
+      if (res === 'no') { UI.toast('Questo browser non può condividere più file: scarico lo .zip.', 'warn'); $('#v-zip', el).click(); }
+      else if (res.startsWith('errore')) {
+        // alcuni telefoni rifiutano molti file insieme: provo a gruppi
+        try { for (let i = 0; i < fl.length; i += 5) await navigator.share({ files: fl.slice(i, i + 5) }); }
+        catch (e) { if (e.name !== 'AbortError') UI.toast('Condivisione non riuscita: ' + e.message + '. Usa lo .zip o salva le foto una alla volta.', 'bad'); }
+      }
+    };
+    $('#v-zip', el).onclick = async () => { try { UI.scarica(await S.zipArticolo(a, st.lista), `vinted-${id}.zip`); } catch (e) { V.errore(e); } };
+    $$('[data-cp]', el).forEach(b => b.onclick = () => UI.copia(b.dataset.cp === 't' ? ann.titolo || '' : ann.descrizione || '', b));
+    $('#v-pub', el).onclick = async () => { await S.pubblicato(id, V.leggi('v_prezzo'), V.leggi('v_data')); UI.toast('Segnato come pubblicato: ti ricorderò quando abbassare il prezzo.'); agg(['vendita']); };
+    $('#v-offb', el).onclick = async () => {
+      const imp = V.leggiNum('v_off'); if (!(imp > 0)) { UI.toast('Scrivi l\'importo offerto.', 'warn'); return; }
+      try {
+        const v = await S.offerta(id, imp);
+        $('#v-off-esito', el).innerHTML = `<div class="note ${{ accetta: 'ok', rilancia: 'info', rifiuta: 'bad' }[v.azione]}" style="display:block"><b>${esc(v.testo)}</b><div class="small">${esc(v.motivo)}</div></div>`;
+      } catch (e) { V.errore(e); }
+    };
+    $('#v-vend', el).onclick = async () => {
+      const p = V.leggiNum('v_fin'); if (!(p > 0)) { UI.toast("Scrivi l'incasso finale.", 'warn'); return; }
+      await S.vendita(id, { prezzo_finale: p, contestazione: $('#v_cont', el).checked, spedizione_documentata: $('#v_doc', el).checked });
+      UI.toast('Vendita registrata. Complimenti!'); agg(['vendita']);
+    };
+    $('#b-salva', el).onclick = async () => { await S.bump(id, { costo: V.leggiNum('b_costo'), visite_prima: V.leggiNum('b_prima'), visite_dopo: V.leggiNum('b_dopo'), venduto_entro_7gg: $('#b_7', el).checked }); UI.toast('Salvato.'); };
+    if ($('#v-ritira', el)) $('#v-ritira', el).onclick = async () => { await S.aggiornaCalcoli(id, x => { x.stato = 'ritirato'; }); agg(['vendita']); };
+    $('#v-del', el).onclick = async () => {
+      if (!await UI.conferma('Eliminare l\'articolo?', 'Elimino articolo, foto ed eventi da questo browser. Non si può annullare.', 'Elimina', true)) return;
+      await DB.eliminaArticolo(id); UI.toast('Articolo eliminato.'); location.hash = '#/';
+    };
+  };
+})(self);

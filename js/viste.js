@@ -1,0 +1,479 @@
+/* Vinted Studio — pagine: articoli, nuovo, collegamenti, impostazioni, guida. La scheda articolo è in articolo.js. */
+(function (g) {
+  'use strict';
+  const { esc, icon, $, $$ } = UI;
+  const V = g.V || (g.V = {});
+  V.token = 0;
+
+  // ------------------------------------------------------------------ aiuti per i moduli
+  const val = v => v === null || v === undefined ? '' : String(v);
+  const dec = v => (v === null || v === undefined || v === '') ? '' : String(v).replace('.', ',');
+  V.campo = (id, lab, v, attr = '') => `<div><label class="lab" for="${id}">${lab}</label><input type="text" id="${id}" value="${esc(val(v))}" ${attr}></div>`;
+  V.numero = (id, lab, v, attr = '') => V.campo(id, lab, dec(v), 'inputmode="decimal" autocomplete="off" ' + attr);
+  V.leggi = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+  V.leggiNum = id => VS.num(V.leggi(id));
+  V.opzioni = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(Array.isArray(v) ? v[0] : v)}</option>`).join('');
+  /** scelta file con testi in italiano (il pulsante nativo usa la lingua del browser) */
+  V.fileBtn = (id, lab, opz = {}) => `<div class="filebtn"><label class="btn sec sm">${icon(opz.icona || 'upload')} ${lab}<input type="file" id="${id}" accept="${opz.accept || 'image/*'}" ${opz.multipla === false ? '' : 'multiple'} hidden></label><span class="small muted" data-nf="${id}">${opz.vuoto || 'nessuna foto scelta'}</span></div>`;
+  V.fileInfo = root => $$('.filebtn input', root).forEach(i => i.addEventListener('change', () => { const s = root.querySelector(`[data-nf="${i.id}"]`); if (s) s.textContent = i.files.length ? (i.files.length === 1 ? i.files[0].name : `${i.files.length} file scelti`) : 'nessuna foto scelta'; }));
+  V.vivo = t => t === V.token; // la pagina è ancora quella aperta?
+  V.errore = (e, testo) => { console.error(e); UI.toast((testo ? testo + ': ' : '') + ((e && e.message) || e), 'bad'); };
+
+  /** zona per trascinare o scegliere foto, con anteprime */
+  V.dropzone = function (el, opz) {
+    el.innerHTML = `<label class="drop" tabindex="0">
+      ${icon('upload')}<div style="font-weight:650;margin-top:8px">${opz.titolo}</div>
+      <div class="small muted">${opz.sotto || 'trascina qui le foto oppure tocca per sceglierle'}</div>
+      <input type="file" accept="image/*" ${opz.multipla === false ? '' : 'multiple'}></label><div class="thumbs"></div>`;
+    const drop = el.querySelector('.drop'), inp = el.querySelector('input'), th = el.querySelector('.thumbs');
+    let files = [];
+    const mostra = () => {
+      th.innerHTML = files.map((f, i) => `<div><img alt=""><span>${i + 1}</span></div>`).join('');
+      [...th.querySelectorAll('img')].forEach((im, i) => { im.src = UI.url(files[i]); });
+      opz.cambio && opz.cambio(files);
+    };
+    const aggiungi = l => { files = files.concat([...l].filter(f => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name))); mostra(); };
+    inp.addEventListener('change', () => { aggiungi(inp.files); inp.value = ''; });
+    drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => aggiungi(e.dataTransfer.files));
+    return { files: () => files, svuota: () => { files = []; mostra(); } };
+  };
+
+  /** stato degli strumenti per la lista "Per iniziare" */
+  V.strumenti = async function (cfg) {
+    const rif = await S.rif(); let mod = { scaricato: false, webgpu: { ok: false } };
+    try { mod = await Scontorno.stato(S.urlModello(cfg)); } catch (e) {}
+    const st = { modello: mod.scaricato, webgpu: mod.webgpu.ok, gemini: !!cfg.gemini_api_key, profilo: cfg.profilo.misure_stimate === false && VISTE_OK(rif), rif };
+    st.pronto = (st.modello || !st.webgpu) && st.gemini && st.profilo;
+    return st;
+  };
+  const VISTE_OK = rif => S.VISTE.every(v => rif[v]);
+
+  // ================================================================== ARTICOLI (home)
+  V.home = async function (main, _, t) {
+    const [arts, cfg, eventi] = await Promise.all([S.articoli(), S.cfg(), S.tuttiEventi()]);
+    const st = await V.strumenti(cfg);
+    const vendite = eventi.filter(e => e.tipo === 'vendita'), bump = eventi.filter(e => e.tipo === 'bump');
+    const dac7 = VS.dac7(vendite), kpi = VS.kpi(arts, vendite, bump);
+    arts.sort((a, b) => (b.aggiornato || 0) - (a.aggiornato || 0) || b.id - a.id);
+    let filtro = sessionStorage.getItem('vs_filtro') || 'tutti';
+    const conta = s => arts.filter(a => s === 'tutti' || a.stato === s).length;
+    const passo = (ok, n, titolo, testo, link, lab) => `<div class="row" style="align-items:flex-start;flex-wrap:nowrap"><span class="chip ${ok ? 'ok' : 'warn'}">${ok ? '✓' : n}</span>
+      <div><b>${titolo}</b><p class="small muted" style="margin:2px 0 0">${testo} ${ok ? '' : `<a href="${link}">${lab}</a>`}</p></div></div>`;
+    main.innerHTML = `
+    <div class="spread" style="margin-bottom:18px">
+      <div><h1>I tuoi articoli</h1><p class="muted" style="margin:0">Foto su parquet, prezzo e testo pronti. Tu pubblichi su Vinted, l'app prepara tutto.</p></div>
+      <a class="btn" href="#/nuovo" data-tour="nuovo">${icon('plus')} Nuovo articolo</a>
+    </div>
+    ${st.pronto ? '' : `<div class="card" data-tour="primi-passi"><h2>Per iniziare</h2><div class="grid g3">
+      ${passo(st.modello, 1, 'Modello di scontorno', st.webgpu ? 'Per sfondi precisi (123 MB, una volta).' : 'Questo browser non ha WebGPU: userò lo scontorno di ripiego.', '#/collegamenti', 'Scaricalo')}
+      ${passo(st.gemini, 2, 'Gemini (Nano Banana)', 'Per prova virtuale, manichino e lettura etichette.', '#/collegamenti', 'Collega il tuo account')}
+      ${passo(st.profilo, 3, 'Le tue misure e 3 foto', 'Per vestibilità e prova virtuale.', '#/impostazioni', 'Completa il profilo')}
+    </div></div>`}
+    ${arts.length ? `<div class="row" style="margin-bottom:14px" data-tour="filtro"><div class="seg" role="tablist">
+      ${[['tutti', 'Tutti'], ['bozza', 'Bozze'], ['pubblicato', 'Online'], ['venduto', 'Venduti']].map(([k, l]) => `<button type="button" data-f="${k}" class="${k === filtro ? 'on' : ''}">${l} <span class="muted">${conta(k)}</span></button>`).join('')}
+    </div></div>` : ''}
+    <div class="items" data-tour="lista" id="items"></div>
+    <div class="grid g2" style="margin-top:22px">
+      <div class="card" data-tour="dac7">
+        <div class="spread"><h2>DAC7 ${dac7.anno}</h2><span class="chip ${{ superata: 'bad', attenzione: 'warn' }[dac7.stato] || 'ok'}">${{ superata: 'soglia superata', attenzione: 'vicina alla soglia' }[dac7.stato] || 'sotto soglia'}</span></div>
+        <div class="meter ${{ superata: 'bad', attenzione: 'warn' }[dac7.stato] || ''}"><i style="width:${Math.min(dac7.quota * 100, 100)}%"></i></div>
+        <p class="small muted" style="margin-top:8px">${dac7.vendite} di 30 vendite · ${VS.eur(dac7.incasso)} di 2.000 €. Superata una soglia, Vinted comunica i tuoi dati al Fisco: non è una tassa, ma un segnale.</p>
+      </div>
+      <div class="card" data-tour="kpi"><h2>Come stanno andando le vendite</h2>
+        <div class="kpis">
+          <div class="kpi"><b>${kpi.vendite}</b><span>vendite registrate</span></div>
+          <div class="kpi"><b>${kpi.giorni_mediani ?? '–'}</b><span>giorni medi per vendere</span></div>
+          <div class="kpi"><b>${kpi.entro30 === null ? '–' : Math.round(kpi.entro30 * 100) + '%'}</b><span>venduto entro 30 gg</span></div>
+          <div class="kpi"><b>${kpi.su_obiettivo === null ? '–' : String(kpi.su_obiettivo).replace('.', ',')}</b><span>incasso / obiettivo</span></div>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">Registra ogni vendita: dopo 10 vendite i prezzi si calibrano sui tuoi dati.</p>
+      </div>
+    </div>`;
+    const lista = async () => {
+      const box = $('#items'), vis = arts.filter(a => filtro === 'tutti' || a.stato === filtro);
+      if (!vis.length) {
+        box.innerHTML = `<div class="card empty" style="grid-column:1/-1">${icon('image')}<h2 style="margin-top:10px">${arts.length ? 'Nessun articolo qui' : 'Nessun articolo ancora'}</h2>
+          <p class="muted">${arts.length ? 'Cambia filtro.' : 'Inizia scegliendo le foto di un capo: al resto pensa l\'app.'}</p>${arts.length ? '' : `<a class="btn" href="#/nuovo">${icon('plus')} Crea il primo articolo</a>`}</div>`;
+        return;
+      }
+      box.innerHTML = vis.map(a => `<a class="item" href="#/articolo/${a.id}">
+        <div class="ph0" data-cop="${a.id}"></div>
+        <div class="b"><div class="t">${esc(a.titolo || 'Articolo senza titolo')}</div>
+          <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${esc(a.stato === 'pubblicato' ? 'online' : a.stato)}</span>
+          ${a.prezzo_pubblicato ? `<b>${VS.eur(a.prezzo_pubblicato)}</b>` : (a.prezzo && a.prezzo.ok ? `<span class="muted">≈ ${VS.eur(a.prezzo.prezzo_pubblicazione)}</span>` : '')}</div>
+          ${S.prossimo(a) ? `<div class="small muted">${esc(S.prossimo(a))}</div>` : ''}</div></a>`).join('');
+      for (const a of vis) { // copertine
+        const ff = S.fotoFinali(a, await S.foto(a.id));
+        if (!V.vivo(t)) return;
+        const el = box.querySelector(`[data-cop="${a.id}"]`);
+        if (ff.length && el) { const im = document.createElement('img'); im.alt = ''; im.src = UI.url(ff[0].f.mini || ff[0].f.blob); el.replaceWith(im); }
+      }
+    };
+    $$('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; sessionStorage.setItem('vs_filtro', filtro); $$('[data-f]').forEach(x => x.classList.toggle('on', x === b)); lista(); });
+    lista();
+    return { chiave: 'home', tour: [
+      { title: 'Benvenuta in Vinted Studio', text: 'In un minuto ti mostro come funziona. Puoi riaprire il tutorial quando vuoi dal pulsante <b>Tutorial</b> in alto.' },
+      { sel: '[data-tour=primi-passi]', title: 'Primi passi', text: 'Tre cose da preparare una volta sola: modello di scontorno, collegamento a Gemini e il tuo profilo. Il riquadro sparisce quando è tutto pronto.' },
+      { sel: '[data-tour=nuovo]', title: 'Crea un articolo', text: "Scegli le foto del capo: l'app mette lo sfondo parquet, prepara il testo e calcola il prezzo." },
+      { sel: '[data-tour=lista]', title: 'I tuoi articoli', text: 'Ogni scheda mostra copertina, stato e il prossimo passo, per esempio quando abbassare il prezzo.' },
+      { sel: '[data-tour=dac7]', title: 'Soglie fiscali', text: 'Il contatore DAC7 ti avvisa quando ti avvicini a 30 vendite o 2.000 € nell\'anno.' },
+      { sel: '[data-tour=menu]', title: 'Menu', text: 'Da qui passi tra articoli, nuovo articolo, collegamenti, impostazioni e guida.' },
+      { sel: '[data-tour=tema]', title: 'Tema', text: 'Passa dal tema chiaro caldo a quello scuro. Di base segue l\'impostazione del dispositivo.' },
+    ] };
+  };
+
+  // ================================================================== NUOVO ARTICOLO
+  V.nuovo = async function (main) {
+    const cfg = await S.cfg();
+    main.innerHTML = `
+    <h1>Nuovo articolo</h1><p class="muted">Bastano le foto: sfondo, testo e prezzo si preparano qui. I dettagli li completi dopo.</p>
+    <div class="card" data-tour="foto-capo"><h2>1 · Foto del capo</h2>
+      <p class="small muted">Tutte le foto, comprese etichette e difetti: a ognuna verrà messo lo sfondo parquet. Meglio luce del giorno, capo steso e intero, una foto per ogni difetto.</p>
+      <div id="dz-capo"></div></div>
+    <div class="card" data-tour="foto-indossate"><h2>2 · Foto indossate vere <span class="muted small">(facoltative)</span></h2>
+      <p class="small muted">Se ti sei fotografata con il capo, la stanza dietro diventa parete chiara e parquet. Il tuo corpo non viene toccato.</p>
+      <div id="dz-ind"></div></div>
+    <div class="card" data-tour="base"><h2>3 · Due dati veloci</h2>
+      <div class="grid g4">
+        <div><label class="lab" for="n_cat">Categoria</label><select id="n_cat">${V.opzioni(VS.CATEGORIE, 'altro')}</select></div>
+        <div><label class="lab" for="n_cond">Condizioni</label><select id="n_cond">${V.opzioni(VS.CONDIZIONI, 'ottime')}</select></div>
+        ${V.numero('n_costo', "Costo d'acquisto € (reselling)", '')}
+        ${V.numero('n_listino', 'Prezzo da nuovo € (se lo sai)', '')}
+      </div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="n_ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}>
+        <span>Fai leggere foto ed etichette a Gemini (marca, taglia, materiale, difetti) ${cfg.gemini_api_key ? '<span class="muted small">· proposte da confermare, costo minimo</span>' : '<span class="muted small">· collega Gemini in Collegamenti</span>'}</span></label>
+    </div>
+    <div class="row"><button class="btn" id="crea" disabled>${icon('check')} Crea articolo e prepara le foto</button><span class="small muted" id="n_info">Scegli almeno una foto del capo.</span></div>`;
+    const capo = V.dropzone($('#dz-capo'), { titolo: 'Foto del capo', cambio: f => { $('#crea').disabled = !f.length; $('#n_info').textContent = f.length ? `${f.length} foto: a tutte verrà sostituito lo sfondo.` : 'Scegli almeno una foto del capo.'; } });
+    const ind = V.dropzone($('#dz-ind'), { titolo: 'Foto indossate', sotto: 'facoltative' });
+    $('#crea').onclick = async () => {
+      const btn = $('#crea'); btn.disabled = true; btn.textContent = 'Salvo le foto…';
+      try {
+        const id = await S.nuovoArticolo({ categoria: $('#n_cat').value, condizione: $('#n_cond').value }, { costo_acquisto: V.leggiNum('n_costo'), prezzo_listino: V.leggiNum('n_listino') });
+        const r1 = await S.aggiungiOriginali(id, capo.files(), 'originale');
+        const r2 = await S.aggiungiOriginali(id, ind.files(), 'indossata_orig');
+        await S.aggiornaCalcoli(id, a => { a.errori_caricamento = r1.errori.concat(r2.errori); });
+        DB.chiediPersistenza();
+        const leggi = $('#n_ai').checked;
+        location.hash = `#/articolo/${id}/foto`;
+        await S.elabora(id).catch(e => V.errore(e, 'Sfondi'));
+        V.avvisa(id);
+        if (leggi) { await S.precompila(id).catch(e => V.errore(e, 'Gemini')); V.avvisa(id); }
+      } catch (e) { V.errore(e); btn.disabled = false; btn.innerHTML = icon('check') + ' Crea articolo e prepara le foto'; }
+    };
+    return { chiave: 'nuovo', tour: [
+      { sel: '[data-tour=foto-capo]', title: 'Le foto del capo', text: 'Trascina o scegli tutte le foto. Dal telefono puoi anche scattarle al momento. Ognuna avrà lo sfondo parquet, nessuna esclusa.' },
+      { sel: '[data-tour=foto-indossate]', title: 'Indossate vere', text: 'Facoltative: se ci sono, cambio solo la stanza dietro di te, non te.' },
+      { sel: '[data-tour=base]', title: 'Due dati', text: 'Categoria e condizioni servono a prezzo e misure. Il costo d\'acquisto serve per il margine minimo nel reselling.' },
+      { sel: '#crea', title: 'Via!', text: 'Le foto vengono elaborate qui nel browser: non escono dal dispositivo (tranne quelle che mandi tu a Gemini).' },
+    ] };
+  };
+  /** dopo un lavoro: se la scheda di quell'articolo è aperta, la aggiorna */
+  V.avvisa = id => { if (V.articoloAperto === id && V.aggiornaArticolo) V.aggiornaArticolo(['foto', 'ai', 'dati', 'prezzo', 'annuncio', 'vendita']); };
+
+  // ================================================================== COLLEGAMENTI
+  V.collegamenti = async function (main, _, t) {
+    const cfg = await S.cfg(), url = S.urlModello(cfg);
+    const mod = await Scontorno.stato(url).catch(() => ({ scaricato: false, webgpu: { ok: false, motivo: '' } }));
+    const ver = cfg.gemini_verifica;
+    const costo = Gemini.costo(cfg, 1, 0);
+    main.innerHTML = `
+    <h1>Collegamenti</h1><p class="muted">Strumenti esterni che l'app usa. Tutto si collega da qui, una volta sola per dispositivo.</p>
+
+    <div class="card" id="scontorno" data-tour="scontorno">
+      <div class="spread"><h2 style="margin:0">Scontorno preciso (BiRefNet)</h2>
+        <span class="chip ${mod.scaricato && mod.webgpu.ok ? 'ok' : 'warn'}">${mod.scaricato ? (mod.webgpu.ok ? 'pronto' : 'scaricato, ma serve WebGPU') : 'non scaricato'}</span></div>
+      <p class="small muted">Modello open source (licenza MIT) che separa il capo dallo sfondo. Gira nel tuo browser: le foto non vengono inviate a nessuno.</p>
+      <div class="status"><span class="chip ${mod.webgpu.ok ? 'ok' : 'bad'}">${mod.webgpu.ok ? '✓' : '✕'}</span><div><b>WebGPU</b><div class="small muted">${mod.webgpu.ok ? 'Disponibile su questo dispositivo.' : esc(mod.webgpu.motivo || 'Non disponibile.') + ' Senza WebGPU uso lo scontorno di ripiego (basato sui colori): funziona, ma con bordi meno precisi. Prova con Chrome o Edge aggiornati.'}</div></div></div>
+      <div class="status"><span class="chip ${mod.scaricato ? 'ok' : 'warn'}">${mod.scaricato ? '✓' : '!'}</span><div style="flex:1"><b>Modello</b><div class="small muted">${mod.scaricato ? `Salvato in questo browser${mod.mb ? ` (${mod.mb} MB)` : ''}.` : 'Circa 123 MB, si scarica una volta sola (meglio col Wi-Fi).'}${mod.errore ? `<br><span style="color:var(--bad)">Ultimo errore: ${esc(mod.errore)}</span>` : ''}</div>
+        <div class="row" style="margin-top:8px">${mod.scaricato ? `<button class="btn sec sm" id="m-del" type="button">${icon('trash')} Elimina dal browser</button>` : `<button class="btn sm" id="m-get" type="button">${icon('download')} Scarica il modello</button>`}</div>
+        <div class="meter hidden" id="m-bar" style="margin-top:10px"><i style="width:0"></i></div><div class="small muted" id="m-txt"></div></div></div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="m-usa" ${cfg.usa_modello !== false ? 'checked' : ''}> Usa il modello quando è disponibile</label>
+      <details class="acc" style="margin-top:10px"><summary>Avanzate</summary><div>
+        <label class="lab" for="m-url">Indirizzo del modello (ONNX, ingresso 1024×1024)</label><input type="text" id="m-url" value="${esc(cfg.url_modello)}" placeholder="${esc(Scontorno.MODELLO_DEFAULT)}">
+        <p class="small muted" style="margin-top:6px">Lascia vuoto per il modello predefinito. Cambialo solo se sai cosa stai facendo.</p>
+        <button class="btn sec sm" id="m-salva" type="button">Salva</button></div></details>
+    </div>
+
+    <div class="card" data-tour="gemini">
+      <div class="spread"><h2 style="margin:0">Gemini · Nano Banana (il tuo account)</h2>
+        <span class="chip ${cfg.gemini_api_key ? (ver && ver.ok ? 'ok' : 'warn') : 'bad'}">${cfg.gemini_api_key ? (ver && ver.ok ? 'collegato' : 'da verificare') : 'non collegato'}</span></div>
+      <p class="small muted">Serve per prova virtuale, manichino, lettura etichette e screenshot. La chiave resta salvata solo in questo browser e viene inviata solo a Google.</p>
+      <ol class="small" style="padding-left:20px;margin:8px 0 14px">
+        <li>Apri <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio › API Keys</a> con il tuo account Google e crea una chiave.</li>
+        <li>Per generare immagini serve la fatturazione attiva sul progetto della chiave: il piano gratuito di solito non include i modelli di immagini.</li>
+        <li>Incolla qui la chiave e premi "Salva e verifica".</li>
+      </ol>
+      <label class="lab" for="g-key">Chiave API Gemini</label>
+      <div class="row" style="flex-wrap:nowrap"><input type="password" id="g-key" value="${esc(cfg.gemini_api_key)}" autocomplete="off" spellcheck="false" placeholder="AIza…">
+        <button class="btn ghost sm" type="button" id="g-show">Mostra</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="g-save" type="button">${icon('check')} Salva e verifica</button>
+        ${cfg.gemini_api_key ? `<button class="btn ghost sm" id="g-del" type="button">${icon('trash')} Rimuovi chiave</button>` : ''}</div>
+      <div id="g-esito" style="margin-top:12px"></div>
+      <div class="grid g2" style="margin-top:12px">
+        <div><label class="lab" for="g-mod">Modello per le immagini</label><select id="g-mod"></select></div>
+        <div><label class="lab" for="g-res">Risoluzione</label><select id="g-res">${['1K', '2K', '4K'].map(r => `<option ${cfg.risoluzione_ai === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+      </div>
+      <p class="small muted" style="margin-top:8px" id="g-costo">${costo !== null ? `Costo indicativo per immagine con questo modello: ${costo.toFixed(2).replace('.', ',')} $ (prezzi pubblicati da Google per Nano Banana Pro: 0,134 $ fino a 2K, 0,24 $ in 4K; verifica sul tuo conto Google).` : 'Costo per immagine di questo modello: da verificare sul listino Google.'}</p>
+      <div class="row" style="margin-top:6px"><button class="btn sec sm" id="g-test" type="button" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Prova una generazione (1K, costa circa 0,13 $)</button></div>
+      <div id="g-test-out" style="margin-top:10px"></div>
+      <details class="acc" style="margin-top:12px"><summary>Sicurezza della chiave</summary><div class="small">
+        <p>Chi ha la tua chiave può generare a tue spese. Per ridurre il rischio: in Google AI Studio o nella console Google Cloud limita la chiave alla sola "Gemini API"; imposta un budget con avviso nella fatturazione; non usare questa app su dispositivi condivisi. Il backup esclude la chiave, se non scegli diversamente.</p></div></details>
+    </div>
+
+    <div class="card flat" data-tour="vinted"><h2>Vinted</h2>
+      <p class="small">L'app <b>non</b> si collega al tuo account Vinted e non pubblica al posto tuo: le regole di Vinted vietano strumenti automatici e bot, e rischieresti la sospensione dell'account. L'app prepara foto, testi e valori dei menu; tu pubblichi dall'app o dal sito Vinted in un paio di minuti.</p></div>`;
+
+    // ---- modello
+    const salvaCfg = async m => { const c = await S.cfg(); m(c); await S.salvaCfg(c); };
+    $('#m-usa').onchange = e => salvaCfg(c => { c.usa_modello = e.target.checked; });
+    $('#m-salva').onclick = async () => { await salvaCfg(c => { c.url_modello = V.leggi('m-url'); }); UI.toast('Salvato.'); V.ricarica(); };
+    if ($('#m-get')) $('#m-get').onclick = async () => {
+      const b = $('#m-get'), bar = $('#m-bar'), txt = $('#m-txt');
+      b.disabled = true; bar.classList.remove('hidden');
+      try {
+        await Scontorno.scarica(url, (n, tot) => { if (!V.vivo(t)) return; if (tot) bar.firstChild.style.width = Math.round(n / tot * 100) + '%'; txt.textContent = `${Math.round(n / 1e6)} MB${tot ? ' di ' + Math.round(tot / 1e6) + ' MB' : ''}…`; });
+        DB.chiediPersistenza();
+        txt.textContent = 'Scaricato. Provo ad avviarlo…';
+        try { await Scontorno.carica(url); UI.toast('Modello pronto: le prossime foto avranno uno scontorno preciso.'); }
+        catch (e) { Scontorno.errore(e); UI.toast('Modello scaricato, ma non si avvia su questo dispositivo: ' + e.message, 'warn'); }
+        if (V.vivo(t)) V.ricarica();
+      } catch (e) { V.errore(e, 'Download del modello'); b.disabled = false; txt.textContent = ''; bar.classList.add('hidden'); }
+    };
+    if ($('#m-del')) $('#m-del').onclick = async () => { if (await UI.conferma('Eliminare il modello?', 'Libera circa 123 MB. Potrai riscaricarlo quando vuoi.', 'Elimina', true)) { await Scontorno.rimuovi(url); V.ricarica(); } };
+
+    // ---- Gemini
+    const selMod = $('#g-mod');
+    const riempiModelli = () => {
+      const v = cfg.gemini_verifica, opz = [];
+      for (const [id, m] of Object.entries(Gemini.MODELLI)) opz.push([id, `${m.nome}${v && v.modelli ? (v.modelli[id] ? ' ✓' : ' (non disponibile)') : ''}`]);
+      for (const id of (v && v.altriImmagine) || []) opz.push([id, id]);
+      if (cfg.modello_immagini && !opz.some(o => o[0] === cfg.modello_immagini)) opz.push([cfg.modello_immagini, cfg.modello_immagini]);
+      selMod.innerHTML = opz.map(([id, l]) => `<option value="${esc(id)}" ${id === cfg.modello_immagini ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    };
+    riempiModelli();
+    const esito = v => {
+      if (!v) return '';
+      if (!v.ok) return `<div class="note bad"><span>${esc(v.errore)}</span></div>`;
+      const righe = Object.entries(Gemini.MODELLI).map(([id, m]) => `<div class="status"><span class="chip ${v.modelli[id] ? 'ok' : 'warn'}">${v.modelli[id] ? '✓' : '–'}</span><div><b>${m.nome}</b> <span class="small muted">${esc(id)} · ${m.nota}</span></div></div>`).join('');
+      return `<div class="note ok" style="display:block"><b>Chiave valida</b> · ${v.n} modelli visibili · verificata il ${esc(v.data)}</div>${righe}
+        <div class="status"><span class="chip ${v.testoOk ? 'ok' : 'warn'}">${v.testoOk ? '✓' : '!'}</span><div><b>Lettura etichette e screenshot</b> <span class="small muted">${esc(v.testo || '')}${v.testoOk ? '' : ' · ' + esc(v.testoMsg)}</span></div></div>
+        ${v.altriImmagine && v.altriImmagine.length ? `<p class="small muted">Altri modelli di immagini sulla tua chiave: ${v.altriImmagine.map(esc).join(', ')}</p>` : ''}
+        <p class="small muted">La disponibilità nell'elenco non garantisce che la generazione sia pagata: se la prova restituisce "limite 0", attiva la fatturazione del progetto.</p>`;
+    };
+    $('#g-esito').innerHTML = esito(ver);
+    $('#g-show').onclick = () => { const k = $('#g-key'); k.type = k.type === 'password' ? 'text' : 'password'; $('#g-show').textContent = k.type === 'password' ? 'Mostra' : 'Nascondi'; };
+    $('#g-save').onclick = async () => {
+      const b = $('#g-save'); b.disabled = true; b.textContent = 'Verifico…';
+      const c = await S.cfg(); c.gemini_api_key = V.leggi('g-key');
+      try {
+        const v = await Gemini.prova(c); v.data = new Date().toLocaleString('it-IT');
+        c.gemini_verifica = v; if (v.testo) c.modello_testo = v.testo;
+        if (!v.modelli[c.modello_immagini]) { const primo = Object.keys(v.modelli).find(k => v.modelli[k]); if (primo) c.modello_immagini = primo; }
+        await S.salvaCfg(c); UI.toast('Gemini collegato.');
+      } catch (e) { c.gemini_verifica = { ok: false, errore: e.message }; await S.salvaCfg(c); UI.toast(e.message, 'bad'); }
+      if (V.vivo(t)) V.ricarica();
+    };
+    if ($('#g-del')) $('#g-del').onclick = async () => { if (await UI.conferma('Rimuovere la chiave?', 'Le funzioni AI si disattivano finché non ne inserisci una nuova.', 'Rimuovi', true)) { await salvaCfg(c => { c.gemini_api_key = ''; c.gemini_verifica = null; }); V.ricarica(); } };
+    selMod.onchange = async () => { await salvaCfg(c => { c.modello_immagini = selMod.value; }); V.ricarica(); };
+    $('#g-res').onchange = async e => { await salvaCfg(c => { c.risoluzione_ai = e.target.value; }); V.ricarica(); };
+    $('#g-test').onclick = async () => {
+      if (!await UI.conferma('Prova di generazione', 'Genero una stanza con parquet a 1K con il modello scelto. Costa circa 0,13 $ sul tuo conto Google.', 'Genera')) return;
+      const out = $('#g-test-out'); out.innerHTML = '<p class="small muted">Genero… di solito 20-60 secondi.</p>';
+      try {
+        const c = Object.assign({}, await S.cfg());
+        const r = await Gemini.generaImmagine(c, [await Gemini.parteImmagine(await S.scena(c), 1024),
+          Gemini.parteTesto('Recreate this empty room as a realistic photo: light grey wooden parquet, off-white wall, white skirting board, soft daylight. No people, no text.')], '3:4', { risoluzione: '1K', tentativi: 1 });
+        if (!V.vivo(t)) return;
+        out.innerHTML = `<div class="note ok"><span>Funziona: immagine generata con <b>${esc(r.modello)}</b>.</span></div><img alt="prova" style="max-width:260px;border-radius:12px;border:1px solid var(--line)">`;
+        out.querySelector('img').src = UI.url(r.blob);
+      } catch (e) { if (V.vivo(t)) out.innerHTML = `<div class="note bad"><span>${esc(e.message)}</span></div>`; }
+    };
+    return { chiave: 'collegamenti', tour: [
+      { sel: '[data-tour=scontorno]', title: 'Scontorno preciso', text: 'Scarica il modello una volta: separa il capo dallo sfondo con bordi puliti. Senza, l\'app usa un metodo più semplice.' },
+      { sel: '[data-tour=gemini]', title: 'Il tuo account Gemini', text: 'Crea una chiave in Google AI Studio, incollala e verifica. Le immagini si pagano sul tuo conto Google.' },
+      { sel: '#g-test', title: 'Prova', text: 'Una generazione di prova a bassa risoluzione ti conferma che fatturazione e modello funzionano.' },
+      { sel: '[data-tour=vinted]', title: 'Vinted', text: 'Nessun collegamento automatico a Vinted: è vietato dalle sue regole. Pubblichi tu, con tutto già pronto.' },
+    ] };
+  };
+
+  // ================================================================== IMPOSTAZIONI
+  V.impostazioni = async function (main, _, t) {
+    const cfg = await S.cfg(), p = cfg.profilo, rif = await S.rif(), pav = await S.pavimento(), sp = await DB.spazio();
+    const mb = b => b === null ? '?' : (b / 1e6).toFixed(b > 1e9 ? 0 : 1).replace('.', ',') + ' MB';
+    main.innerHTML = `
+    <h1>Impostazioni</h1><p class="muted">Tutto resta salvato in questo browser, su questo dispositivo.</p>
+
+    <div class="card" data-tour="profilo"><h2>Il tuo profilo</h2>
+      <p class="small muted">Servono a calcolare la vestibilità (scritta nell'annuncio) e a guidare la prova virtuale.</p>
+      <div class="grid g4">
+        ${V.numero('p_alt', 'Altezza cm', p.altezza_cm)}${V.numero('p_peso', 'Peso kg', p.peso_kg)}${V.campo('p_tg', 'Taglia che porti', p.taglia)}
+        ${V.numero('p_busto', 'Busto cm (circonferenza)', p.busto_cm)}${V.numero('p_vita', 'Vita cm', p.vita_cm)}${V.numero('p_fianchi', 'Fianchi cm', p.fianchi_cm)}
+        ${V.numero('p_gamba', 'Interno gamba cm', p.interno_gamba_cm, 'placeholder="facoltativo"')}${V.numero('p_braccio', 'Lunghezza braccio cm', p.lunghezza_braccio_cm, 'placeholder="facoltativo"')}
+      </div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="p_vere" ${p.misure_stimate === false ? 'checked' : ''}> Sono le mie misure vere, prese col metro (busto, vita, fianchi)</label>
+      <button class="btn" id="p_salva" type="button" style="margin-top:10px">${icon('check')} Salva profilo</button>
+    </div>
+
+    <div class="card" data-tour="rif"><h2>Le tue 3 foto per la prova virtuale</h2>
+      <p class="small muted">Figura intera, luce buona, abiti aderenti e semplici, tatuaggi ben visibili, viso naturale. Le foto restano in questo browser e vengono inviate solo a Google quando generi.</p>
+      <div class="refs">${S.VISTE.map(v => `<div class="ref">${rif[v] ? `<img alt="${v}" data-rif="${v}">` : '<div class="vuota">nessuna foto</div>'}
+        <b>${{ fronte: 'Fronte', lato: 'Lato', retro: 'Retro' }[v]}</b>
+        <div class="row" style="justify-content:center;margin-top:6px"><label class="btn sec sm">${rif[v] ? 'Cambia' : 'Aggiungi'}<input type="file" accept="image/*" data-up="${v}" hidden></label>
+        ${rif[v] ? `<button class="btn ghost sm" type="button" data-del="${v}" aria-label="Rimuovi">${icon('trash')}</button>` : ''}</div></div>`).join('')}</div>
+    </div>
+
+    <div class="card" data-tour="sfondo"><h2>Sfondo e luce</h2>
+      <div class="grid g2">
+        <div><img id="s_prev" alt="anteprima parquet" style="width:100%;border-radius:12px;border:1px solid var(--line);aspect-ratio:3/2;object-fit:cover;background:var(--surface2)">
+          <div class="row" style="margin-top:8px"><button class="btn sec sm" type="button" id="s_seed">${icon('refresh')} Altra venatura</button>
+          <span class="small muted">Stessa venatura su tutte le foto, per un profilo omogeneo.</span></div></div>
+        <div>
+          <label class="check"><input type="checkbox" id="s_pav" ${cfg.usa_pavimento_foto ? 'checked' : ''} ${pav ? '' : 'disabled'}> Usa una foto vera del tuo pavimento invece del parquet generato</label>
+          <div style="margin:6px 0 12px">${V.fileBtn('s_pav_up', pav ? 'Cambia foto del pavimento' : 'Scegli foto del pavimento', { multipla: false, vuoto: pav ? 'foto salvata' : 'nessuna foto' })}</div>
+          <label class="check"><input type="checkbox" id="s_auto" ${cfg.luminosita_auto ? 'checked' : ''}> Luminosità automatica (consigliata)</label>
+          <label class="lab" for="s_ev" style="margin-top:10px">Correzione manuale: <b id="s_ev_v">${(+cfg.ev_manuale).toFixed(1).replace('.', ',')}</b> stop</label>
+          <input type="range" id="s_ev" min="-1" max="1" step="0.1" value="${cfg.ev_manuale}" style="width:100%">
+          <div class="grid g2" style="margin-top:10px">${V.numero('s_max', 'Schiarita massima (×)', cfg.guadagno_max)}${V.numero('s_ombra', 'Ombra sotto il capo (0-0,6)', cfg.ombra_intensita)}</div>
+        </div>
+      </div>
+      <button class="btn" id="s_salva" type="button" style="margin-top:12px">${icon('check')} Salva</button>
+      <p class="small muted" style="margin-top:8px">Le nuove impostazioni valgono per le prossime elaborazioni: nella scheda di un articolo usa "Rielabora".</p>
+    </div>
+
+    <div class="card" data-tour="prezzi"><h2>Prezzi</h2>
+      <div class="grid g3">
+        ${V.numero('k_k', 'Correzione annunci → incasso (×)', cfg.k_richiesto_incassato)}
+        ${V.numero('k_cusc', 'Margine per le offerte (es. 0,08 = 8%)', cfg.cuscinetto_offerte)}
+        ${V.numero('k_marg', 'Margine minimo sul costo (reselling)', cfg.margine_minimo)}
+        ${V.numero('k_min', 'Articoli simili minimi', cfg.comparabili_minimi)}
+        ${V.numero('k_vecchio', 'Annuncio "vecchio" dopo giorni', cfg.giorni_annuncio_vecchio)}
+      </div>
+      <details class="acc" style="margin-top:12px"><summary>Protezione acquisti (pagata dal compratore)</summary><div>
+        <p class="small muted">Serve solo a mostrarti quanto vedrà il compratore. Controlla le tariffe attuali su Vinted e aggiornale qui.</p>
+        <div class="grid g4">${V.numero('f_fisso', 'Quota fissa €', cfg.fee_fisso)}${V.numero('f_pct', 'Percentuale (0,05 = 5%)', cfg.fee_pct)}${V.numero('f_soglia', 'Oltre €', cfg.fee_soglia)}${V.numero('f_oltre', 'Percentuale oltre', cfg.fee_pct_oltre)}</div></div></details>
+      <button class="btn" id="k_salva" type="button" style="margin-top:6px">${icon('check')} Salva</button>
+    </div>
+
+    <div class="card" data-tour="ai-imp"><h2>Immagini AI</h2>
+      <label class="check"><input type="checkbox" id="a_dich" ${cfg.dichiara_ai !== false ? 'checked' : ''}> Dichiara nell'annuncio le immagini AI approvate (consigliato: evita contestazioni)</label>
+      <label class="check"><input type="checkbox" id="a_senza" ${cfg.consenti_viste_senza_riferimento ? 'checked' : ''}> Genera anche viste senza la tua foto di quel lato (il modello inventa corpo e tatuaggi: sconsigliato)</label>
+      <div class="grid g4" style="margin-top:10px">${V.numero('a_max', 'Foto del capo inviate (max)', cfg.max_foto_capo_ai)}${V.numero('a_soglia', 'Avvisami se il prezzo è sotto €', cfg.soglia_valore_ai)}
+        ${V.numero('a_busto', 'Manichino: busto cm', cfg.manichino_misure.busto)}${V.numero('a_vita', 'Manichino: vita cm', cfg.manichino_misure.vita)}${V.numero('a_fianchi', 'Manichino: fianchi cm', cfg.manichino_misure.fianchi)}</div>
+      <button class="btn" id="a_salva" type="button" style="margin-top:12px">${icon('check')} Salva</button>
+    </div>
+
+    <div class="card" data-tour="backup"><h2>Dati, backup e altri dispositivi</h2>
+      <p class="small">Spazio usato: <b>${mb(sp.usato)}</b>${sp.quota ? ` su ${mb(sp.quota)} disponibili` : ''} · archivio ${sp.persistente ? '<span class="chip ok">protetto</span>' : '<span class="chip warn">non protetto</span>'}</p>
+      ${sp.persistente ? '' : `<div class="note small"><span>Il browser può cancellare i dati di un sito se serve spazio${/iP(hone|ad)/.test(navigator.userAgent) ? ' (su iPhone anche dopo 7 giorni senza visite, se l\'app non è aggiunta alla schermata Home)' : ''}. Proteggi l'archivio e fai backup regolari.</span></div>
+        <button class="btn sec sm" type="button" id="d_pers">Proteggi l'archivio</button>`}
+      <h3>Backup</h3>
+      <p class="small muted">Un unico file .zip con articoli, foto, vendite e impostazioni. Serve anche per passare i dati dal PC al telefono (o viceversa): esporta qui, apri il file sull'altro dispositivo con "Ripristina".</p>
+      <div class="row"><button class="btn" type="button" id="d_exp">${icon('download')} Esporta backup</button>
+        <label class="check small" style="margin:0"><input type="checkbox" id="d_key"> includi la chiave Gemini</label></div>
+      <div class="row" style="margin-top:10px"><label class="btn sec">${icon('upload')} Ripristina da backup<input type="file" accept=".zip,application/zip" id="d_imp" hidden></label>
+        <span class="small muted">sostituisce i dati di questo dispositivo</span></div>
+      <h3>Cancella</h3>
+      <button class="btn ghost sm" type="button" id="d_del">${icon('trash')} Cancella tutti i dati da questo browser</button>
+    </div>`;
+
+    // anteprime
+    V.fileInfo(main);
+    $$('[data-rif]').forEach(im => { im.src = UI.url(rif[im.dataset.rif]); });
+    const prev = async () => { try { const b = await S.anteprimaParquet(await S.cfg()); if (V.vivo(t)) $('#s_prev').src = UI.url(b); } catch (e) { console.warn(e); } };
+    prev();
+    const salva = async (m, msg) => { const c = await S.cfg(); m(c); await S.salvaCfg(c); UI.toast(msg || 'Salvato.'); };
+    const n = (id, d) => { const v = V.leggiNum(id); return v === null ? d : v; };
+    $('#p_salva').onclick = () => salva(c => Object.assign(c.profilo, {
+      altezza_cm: n('p_alt', 163), peso_kg: n('p_peso', 59), taglia: V.leggi('p_tg') || 'S/M', busto_cm: n('p_busto', null), vita_cm: n('p_vita', null), fianchi_cm: n('p_fianchi', null),
+      interno_gamba_cm: n('p_gamba', null), lunghezza_braccio_cm: n('p_braccio', null), misure_stimate: !$('#p_vere').checked,
+    }), 'Profilo salvato. Le vestibilità si aggiornano quando riapri un articolo.');
+    $$('[data-up]').forEach(inp => inp.onchange = async () => { if (!inp.files[0]) return; try { await S.salvaRif(inp.dataset.up, inp.files[0]); UI.toast('Foto salvata.'); V.ricarica(); } catch (e) { V.errore(e); } });
+    $$('[data-del]').forEach(b => b.onclick = async () => { await S.togliRif(b.dataset.del); V.ricarica(); });
+    $('#s_seed').onclick = async () => { await salva(c => { c.seed_pavimento = 1 + Math.floor(Math.random() * 99999); }, 'Nuova venatura.'); prev(); };
+    $('#s_ev').oninput = e => { $('#s_ev_v').textContent = (+e.target.value).toFixed(1).replace('.', ','); };
+    $('#s_pav_up').onchange = async e => { if (!e.target.files[0]) return; try { await S.salvaPavimento(e.target.files[0]); await salva(c => { c.usa_pavimento_foto = true; }, 'Foto del pavimento salvata e attivata.'); V.ricarica(); } catch (er) { V.errore(er); } };
+    $('#s_salva').onclick = () => salva(c => { c.usa_pavimento_foto = $('#s_pav').checked; c.luminosita_auto = $('#s_auto').checked; c.ev_manuale = +$('#s_ev').value; c.guadagno_max = Math.min(3, Math.max(1, n('s_max', 1.6))); c.ombra_intensita = Math.min(0.6, Math.max(0, n('s_ombra', 0.3))); });
+    $('#k_salva').onclick = () => salva(c => { c.k_richiesto_incassato = n('k_k', 0.88); c.cuscinetto_offerte = n('k_cusc', 0.08); c.margine_minimo = n('k_marg', 0.3); c.comparabili_minimi = Math.max(1, Math.round(n('k_min', 4))); c.giorni_annuncio_vecchio = Math.round(n('k_vecchio', 30)); c.fee_fisso = n('f_fisso', 0.7); c.fee_pct = n('f_pct', 0.05); c.fee_soglia = n('f_soglia', 500); c.fee_pct_oltre = n('f_oltre', 0.02); }, 'Salvato: i prezzi si aggiornano quando ricalcoli un articolo.');
+    $('#a_salva').onclick = () => salva(c => { c.dichiara_ai = $('#a_dich').checked; c.consenti_viste_senza_riferimento = $('#a_senza').checked; c.max_foto_capo_ai = Math.min(10, Math.max(1, Math.round(n('a_max', 6)))); c.soglia_valore_ai = n('a_soglia', 25); c.manichino_misure = { busto: n('a_busto', 96), vita: n('a_vita', 74), fianchi: n('a_fianchi', 104) }; });
+    if ($('#d_pers')) $('#d_pers').onclick = async () => { const ok = await DB.chiediPersistenza(); UI.toast(ok ? 'Archivio protetto.' : 'Il browser non ha concesso la protezione: aggiungi l\'app alla schermata Home e fai backup regolari.', ok ? 'ok' : 'warn'); V.ricarica(); };
+    $('#d_exp').onclick = async () => {
+      UI.job.inizia('Preparo il backup…', false);
+      try {
+        const blob = await S.esporta($('#d_key').checked, f => UI.job.passo('Preparo il backup…', f));
+        const nome = `vinted-studio-backup-${VS.oggi()}.zip`, file = new File([blob], nome, { type: 'application/zip' });
+        UI.job.fine(`Backup pronto (${mb(blob.size)}).`, true);
+        if (/Android|iP(hone|ad)/.test(navigator.userAgent) && UI.puoCondividere([file])) { const r = await UI.condividi([file], nome); if (r === 'ok' || r === 'annullato') return; }
+        UI.scarica(blob, nome);
+      } catch (e) { UI.job.fine(e.message, false); }
+    };
+    $('#d_imp').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      if (!await UI.conferma('Ripristinare il backup?', 'Articoli, foto e impostazioni di questo dispositivo verranno <b>sostituiti</b> con quelli del backup.', 'Ripristina', true)) return;
+      UI.job.inizia('Ripristino…', false);
+      try { const r = await S.importa(f, x => UI.job.passo('Ripristino le foto…', x)); UI.job.fine(`Ripristinati ${r.articoli} articoli e ${r.foto} immagini.`, true); location.hash = '#/'; }
+      catch (er) { UI.job.fine(er.message, false); }
+    };
+    $('#d_del').onclick = async () => {
+      if (!await UI.conferma('Cancellare tutto?', 'Elimino da questo browser articoli, foto, vendite, impostazioni e chiave. Non si può annullare: fai prima un backup.', 'Cancella tutto', true)) return;
+      await S.cancellaTutto(); UI.toast('Dati cancellati.'); location.hash = '#/';
+    };
+    return { chiave: 'impostazioni', tour: [
+      { sel: '[data-tour=profilo]', title: 'Le tue misure', text: 'Con le misure vere (metro alla mano) la vestibilità nell\'annuncio e nella prova virtuale è affidabile.' },
+      { sel: '[data-tour=rif]', title: 'Tre foto tue', text: 'Fronte, lato e retro: Nano Banana le usa per mantenere viso, corpo e tatuaggi identici.' },
+      { sel: '[data-tour=sfondo]', title: 'Sfondo e luce', text: 'Parquet generato sempre uguale, oppure una foto vera del tuo pavimento. La luce si alza senza falsare i colori.' },
+      { sel: '[data-tour=backup]', title: 'Backup', text: 'I dati stanno solo in questo browser: esporta un backup ogni tanto. Lo stesso file serve per passare tutto sul telefono.' },
+    ] };
+  };
+
+  // ================================================================== GUIDA
+  V.guida = async function (main) {
+    const sez = [
+      ['Come funziona, in breve', `<ol class="check-list"><li><b>Nuovo articolo</b>: scegli le foto del capo. Ognuna riceve lo sfondo parquet; il capo resta quello vero.</li>
+        <li><b>Dati</b>: completa marca, taglia, materiale, difetti e misure (Gemini può proporli leggendo le etichette).</li>
+        <li><b>Prezzo</b>: inserisci 8-15 articoli simili in vendita su Vinted, o carica gli screenshot della ricerca.</li>
+        <li><b>Annuncio</b>: titolo e descrizione pronti da copiare.</li>
+        <li><b>Immagini AI</b> (facoltative): prova virtuale su di te e manichino, da approvare.</li>
+        <li><b>Pubblica e vendi</b>: salvi le foto in ordine, copi i testi e pubblichi dall'app Vinted. Poi registri offerte e vendita.</li></ol>`],
+      ['Usarla sul telefono', `<p>Apri l'indirizzo del tuo sito (quello di Netlify) nel browser del telefono, poi:</p>
+        <ul class="check-list"><li><b>iPhone (Safari)</b>: tasto Condividi › "Aggiungi alla schermata Home".</li><li><b>Android (Chrome)</b>: menu ⋮ › "Installa app" o "Aggiungi a schermata Home".</li></ul>
+        <p>Così si apre come un'app e il browser protegge meglio i dati. Ogni dispositivo ha il suo archivio: per spostare gli articoli usa Impostazioni › Backup (esporta su un dispositivo, ripristina sull'altro).</p>
+        <p class="small muted">Sul telefono lo scontorno preciso richiede WebGPU e molta memoria: se non va, l'app usa lo scontorno di ripiego. Puoi anche preparare le foto sul PC e passare il backup al telefono solo per pubblicare.</p>`],
+      ['Il sito: GitHub Pages', `<p>L'app è pubblicata da un repository GitHub con GitHub Pages: ogni modifica caricata nel ramo <code>main</code> va online da sola in un paio di minuti.</p>
+        <ul class="check-list"><li>Attivazione (una volta): nel repository, Settings › Pages › Source "Deploy from a branch" › Branch <b>main</b>, cartella <b>/ (root)</b> › Save.</li>
+        <li>Dopo un aggiornamento, se vedi ancora la versione vecchia, ricarica la pagina (il browser può tenerla in memoria qualche minuto).</li>
+        <li>Il repository è pubblico: si vede il codice, non i tuoi dati, che restano nel browser.</li></ul>`],
+      ['In alternativa: Netlify (gratis, senza GitHub)', `<ol class="check-list"><li>Sul PC apri <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">app.netlify.com/drop</a>.</li>
+        <li>Trascina nella pagina la cartella <code>VintedStudioWeb</code> (quella che contiene <code>index.html</code>).</li>
+        <li>Netlify ti dà subito un indirizzo <code>https://….netlify.app</code>, protetto da una password temporanea. Subito dopo crea un account gratuito con la tua email e "rivendica" (claim) il sito: i siti non rivendicati vengono cancellati in poco tempo.</li>
+        <li>In Site configuration puoi cambiare il nome (es. <code>vintedstudio-tuonome.netlify.app</code>).</li>
+        <li>Per aggiornare l'app: nella pagina del sito, scheda Deploys, trascina la nuova cartella.</li></ol>
+        <p class="small muted">I tuoi articoli non finiscono su Netlify: il sito contiene solo il programma. I dati restano nel browser di ogni dispositivo.</p>`],
+      ['Foto che vendono (e niente contestazioni)', `<ul class="check-list"><li>Luce del giorno, niente flash; capo steso, intero e senza pieghe.</li><li>Copertina: capo intero, dritto, centrato.</li>
+        <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
+        <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li></ul>`],
+      ['Prezzo: come leggerlo', `<p><b>Pubblica a</b> include un piccolo margine per le offerte. <b>Obiettivo</b> è quanto vuoi incassare; <b>minimo</b> è sotto cui non scendere. Il piano ribassi ti dice quando abbassare.</p>
+        <p class="small muted">Gli annunci in vendita costano più dei prezzi a cui si vende davvero: per questo si applica una correzione (×0,88 all'inizio), che dopo 10 vendite registrate si calibra sui tuoi dati.</p>`],
+      ['Offerte', `<p>Nella scheda "Pubblica e vendi" scrivi l'importo ricevuto: ti dico se accettare, rilanciare (e a quanto) o rifiutare con una controproposta.</p>`],
+      ['Spedizione senza sorprese', `<ul class="check-list"><li>Prima di imballare: foto e breve video del capo da ogni lato, difetti compresi.</li><li>Video continuo dell'imballaggio fino alla chiusura del pacco.</li>
+        <li>Foto del pacco con l'etichetta di spedizione. Conserva tutto finché la vendita è chiusa.</li></ul>`],
+      ['DAC7 e fisco', `<p>Superate 30 vendite o 2.000 € in un anno, Vinted comunica i tuoi dati all'Agenzia delle Entrate. Non è una tassa: vendere le proprie cose usate di norma non genera reddito, mentre il reselling abituale può essere attività commerciale. Per il tuo caso chiedi a un commercialista.</p>
+        <p>Attenzione anche alle regole di Vinted: i profili privati sono pensati per vendere le proprie cose; chi compra per rivendere in modo abituale dovrebbe valutare un profilo professionale (Vinted Pro).</p>`],
+      ['Privacy: dove finiscono i dati', `<ul class="check-list"><li>Articoli, foto, vendite e chiave: solo nel browser di questo dispositivo.</li><li>Elaborazione degli sfondi: nel browser, le foto non escono.</li>
+        <li>Gemini: ricevono le foto solo quando usi una funzione AI (le tue 3 foto, le foto del capo, gli screenshot).</li><li>Il primo uso scarica dal web il motore di calcolo e il modello di scontorno (CDN jsDelivr e Hugging Face).</li></ul>`],
+      ['Limiti onesti', `<ul class="check-list"><li>Le immagini AI sono ricostruzioni: nessun modello garantisce al 100% viso, tatuaggi e vestibilità identici. Approva solo dopo il confronto e lasciale dichiarate.</li>
+        <li>Lo scontorno può sbagliare su pizzo, frange, pelo e trasparenze: controlla il "prima / dopo".</li>
+        <li>I prezzi dipendono dagli articoli simili che inserisci: se sono pochi o diversi, l'affidabilità è bassa e te lo dico.</li>
+        <li>Se cancelli i dati del browser perdi gli articoli: fai backup.</li></ul>`],
+    ];
+    main.innerHTML = `<h1>Guida</h1><p class="muted">Tutto quello che serve, in breve. Il pulsante <b>Tutorial</b> in alto ti guida pagina per pagina.</p>
+      ${sez.map(([t, h], i) => `<details class="acc" ${i === 0 ? 'open' : ''} data-tour="g${i}"><summary>${t}</summary><div>${h}</div></details>`).join('')}
+      <p class="small muted" style="margin-top:16px">Vinted Studio · versione web ${esc(V.VERSIONE || '')}</p>`;
+    return { chiave: 'guida', tour: [
+      { sel: '[data-tour=g0]', title: 'Guida', text: 'Apri una sezione per leggerla. Qui trovi anche come pubblicare il sito su Netlify e come installarlo sul telefono.' },
+    ] };
+  };
+})(self);

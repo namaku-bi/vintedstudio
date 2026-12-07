@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vinted Studio</title>
+<meta name="description" content="Foto su parquet, prezzo e annuncio pronti per Vinted. Tutto nel tuo browser.">
+<meta name="theme-color" content="#f2ede5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1917" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vinted Studio">
+<meta name="referrer" content="no-referrer">
+<script>try{var t=localStorage.getItem('vs_tema');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona.svg" type="image/svg+xml">
+<link rel="icon" href="icone/favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand"><span class="logo" data-i="hanger"></span>Vinted Studio</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="foot small muted" style="padding:0 10px" id="side-foot"></div>
+  </aside>
+  <div>
+    <div class="top">
+      <span class="brand-m"><span class="logo" data-i="hanger"></span>Vinted Studio</span>
+      <span class="crumb" id="crumb"></span>
+      <button class="btn ghost icon" type="button" id="tema" aria-label="Cambia tema" title="Tema chiaro / scuro" data-tour="tema"><span class="i-sun" data-i="sun"></span><span class="i-moon" data-i="moon"></span></button>
+      <button class="btn sec sm" type="button" id="aiuto" data-tour="aiuto" aria-label="Tutorial"><span data-i="help"></span><span class="lbl"> Tutorial</span></button>
+    </div>
+    <main id="main"><div class="card empty"><p class="muted">Caricamento…</p></div></main>
+  </div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Menu"></nav>
+<div id="jobbar" role="status" aria-live="polite"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<noscript><p style="padding:20px">Vinted Studio ha bisogno di JavaScript attivo.</p></noscript>
+<script src="js/lib/jszip.min.js" defer></script>
+<script src="js/dati.js" defer></script>
+<script src="js/db.js" defer></script>
+<script src="js/immagini.js" defer></script>
+<script src="js/scontorno.js" defer></script>
+<script src="js/gemini.js" defer></script>
+<script src="js/ui.js" defer></script>
+<script src="js/servizi.js" defer></script>
+<script src="js/viste.js" defer></script>
+<script src="js/articolo.js" defer></script>
+<script src="js/app.js" defer></script>
+</body>
+</html>
