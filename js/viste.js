@@ -457,6 +457,8 @@
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li></ul>`],
       ['Prezzo: come leggerlo', `<p><b>Pubblica a</b> include un piccolo margine per le offerte. <b>Obiettivo</b> è quanto vuoi incassare; <b>minimo</b> è sotto cui non scendere. Il piano ribassi ti dice quando abbassare.</p>
         <p class="small muted">Gli annunci in vendita costano più dei prezzi a cui si vende davvero: per questo si applica una correzione (×0,88 all'inizio), che dopo 10 vendite registrate si calibra sui tuoi dati.</p>`],
+      ['Immagini AI senza pagare', `<p>Via API Google fa pagare tutte le immagini. Gratis puoi usare l'app Gemini a mano: nella scheda <b>Immagini AI</b> di un articolo, riquadro "Gratis con l'app Gemini", scegli cosa generare, salvi le foto da allegare, copi le istruzioni, generi in Gemini e importi il risultato. Poi lo approvi come le altre e l'annuncio lo dichiara.</p>
+        <p class="small muted">Qualità più bassa (spesso 1K) e limiti giornalieri decisi da Google. Controlla sempre volto, tatuaggi e capo prima di approvare.</p>`],
       ['Offerte', `<p>Nella scheda "Pubblica e vendi" scrivi l'importo ricevuto: ti dico se accettare, rilanciare (e a quanto) o rifiutare con una controproposta.</p>`],
       ['Spedizione senza sorprese', `<ul class="check-list"><li>Prima di imballare: foto e breve video del capo da ogni lato, difetti compresi.</li><li>Video continuo dell'imballaggio fino alla chiusura del pacco.</li>
         <li>Foto del pacco con l'etichetta di spedizione. Conserva tutto finché la vendita è chiusa.</li></ul>`],

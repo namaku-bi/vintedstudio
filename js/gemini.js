@@ -189,6 +189,55 @@
     ].join('\n');
   }
 
+  // ------------------------------------------------------------- prompt per l'app Gemini (uso manuale, gratuito)
+  // Nell'app l'ordine degli allegati non è garantito: le immagini si descrivono per contenuto, non per numero.
+  const VISTE_IT = {
+    fronte: 'Vista di FRONTE: guarda la fotocamera, braccia rilassate lungo i fianchi.',
+    lato: 'Vista di PROFILO: laterale vera a 90 gradi (il suo lato sinistro verso la fotocamera), in piedi in modo naturale.',
+    retro: 'Vista di SCHIENA: è girata, il viso non si vede.',
+  };
+  const SCENA_IT = 'SCENA (come nella foto della stanza vuota): parquet in legno grigio chiaro, parete bianco sporco, battiscopa bianco, luce del giorno morbida e diffusa, ombra realistica sul pavimento. Niente oggetti, mobili, testo, loghi o filigrane. Aspetto di una vera foto da smartphone, colori naturali, nessun filtro di bellezza.';
+  function bloccoCapoIt(item, vest) {
+    const difetti = String(item.difetti || '').trim(), fit = vest && vest.it && vest.it.length ? vest.it.join('; ') : '';
+    const r = ['CAPO (riproducilo fedelmente dalle foto del capo):',
+      `- Capo: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', marca ' + item.marca : ''}${item.colore ? ', colore ' + item.colore : ''}${item.taglia ? ', taglia in etichetta ' + item.taglia : ''}.`,
+      '- Stessi identici colore, tessuto, trama o maglia, stampa, logo, bottoni, zip, cuciture, scollo, lunghezza e taglio delle foto del capo. Non ridisegnarlo e non migliorarlo.',
+      '- Mostra le sue condizioni REALI, non farlo sembrare nuovo.' + (difetti ? ` Difetti che devono restare visibili: ${difetti.replace(/\n+/g, '; ')}.` : '')];
+    if (fit) r.push(`- VESTIBILITÀ calcolata dalle misure reali (rendila con onestà, NON adattare il capo per lusingare il corpo): ${fit}.`);
+    return r.join('\n');
+  }
+  function promptProvaApp(item, vest, prof, vista) {
+    return [
+      'Crea UNA foto realistica e onesta per un annuncio di vestiti usati.',
+      'Tra le immagini allegate ci sono: una o due foto di una donna vera, alcune foto di un capo d\'abbigliamento e la foto di una stanza vuota con il parquet.',
+      'Mostra LA STESSA donna delle sue foto mentre indossa il capo delle foto del capo, dentro la stanza della foto della stanza.',
+      '', 'IDENTITÀ (la cosa più importante, va mantenuta esattamente):',
+      '- Stesso viso e lineamenti, stesso colore e grana della pelle, stessi capelli (colore, lunghezza, acconciatura), stessa corporatura, proporzioni e peso delle sue foto. Non snellire, non rimodellare, non abbellire, non levigare la pelle, non cambiare età né proporzioni.',
+      '- TATUAGGI: riproduci ogni tatuaggio visibile da questo punto di vista, nella stessa posizione, dimensione, disegno e colore. Non aggiungere tatuaggi che non ci sono e non toglierne. Se il capo copre una zona tatuata, semplicemente non si vede.',
+      `- Dati del corpo: altezza ${n(prof.altezza_cm || 163)} cm, peso ${n(prof.peso_kg || 59)} kg, taglia abituale ${prof.taglia || 'S/M'}.`,
+      '- Il resto dell\'abbigliamento resta neutro e semplice, come nelle sue foto; scarpe neutre.',
+      '', bloccoCapoIt(item, vest), '',
+      `POSA E INQUADRATURA: ${VISTE_IT[vista]} Figura intera dalla testa ai piedi (nella vista di schiena la testa si vede da dietro), fotocamera all'altezza del petto, posa naturale e rilassata, niente pose da sfilata.`,
+      SCENA_IT, 'Risultato: una sola foto verticale in formato 3:4. Niente collage, niente immagini affiancate, niente testo. Rispondi solo con l\'immagine.',
+    ].join('\n');
+  }
+  const MANICHINI_IT = {
+    intero: 'un manichino da vetrina femminile intero, bianco opaco, dalla figura formosa (seno pieno, vita definita, fianchi larghi e arrotondati), su una base discreta, testa senza lineamenti',
+    busto: 'un busto da sartoria femminile bianco opaco (dal collo all\'inizio delle cosce), dalla figura formosa (seno pieno, vita definita, fianchi larghi), su un sostegno sottile, senza testa e senza braccia',
+    testa: 'una testa da manichino femminile bianca opaca con collo e spalle, viso liscio senza lineamenti',
+  };
+  function promptManichinoApp(item, vest, tipo, mm) {
+    return [
+      'Crea UNA foto prodotto realistica e onesta per un annuncio di vestiti usati.',
+      'Tra le immagini allegate ci sono alcune foto di un capo d\'abbigliamento e la foto di una stanza vuota con il parquet.',
+      `Fai indossare il capo delle foto a ${MANICHINI_IT[tipo]}.`,
+      `Misure del manichino: seno ${n(mm.busto)} cm, vita ${n(mm.vita)} cm, fianchi ${n(mm.fianchi)} cm. Il capo deve cadere secondo le sue misure reali su questo manichino (non ridimensionare il capo per farlo stare bene).`,
+      '', bloccoCapoIt(item, vest), '',
+      'INQUADRATURA: vista frontale, manichino e capo interi, visibili e centrati, fotocamera a metà altezza.',
+      SCENA_IT, 'Risultato: una sola foto verticale in formato 3:4. Niente persone, niente collage, niente testo. Rispondi solo con l\'immagine.',
+    ].join('\n');
+  }
+
   const PROMPT_ATTRIBUTI = `You see photos of ONE second-hand item (and maybe its labels).
 Return JSON with these keys: categoria (one of: top, camicie, maglioni, giacche, vestiti, gonne, pantaloni, jeans, shorts, tute, sciarpe, cappelli, fasce, scarpe, borse, altro), tipo (short Italian noun phrase, e.g. "maglione girocollo"), marca, modello, colore (Italian), taglia, materiale (exactly as written on the care label, Italian), difetti_visibili (Italian, list), stile (1-3 Italian keywords).
 STRICT RULES: use null for anything you cannot READ or SEE clearly. Never guess brand, size or material from style. Add a key "fonti" mapping each non-null field to "etichetta" or "foto".`;
@@ -198,5 +247,5 @@ Extract every listing visible. Return JSON: {"annunci": [{"prezzo": number (item
 Use null when not readable. Do not invent listings.`;
 
   g.Gemini = { MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
-    promptProva, promptManichino, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI };
+    promptProva, promptManichino, promptProvaApp, promptManichinoApp, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI, URL_APP: 'https://gemini.google.com/app' };
 })(self);

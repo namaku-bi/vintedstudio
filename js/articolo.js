@@ -79,6 +79,7 @@
       { tab: 'prezzo', sel: '[data-tour=screenshot]', title: 'Più veloce: screenshot', text: 'Carica gli screenshot della ricerca su Vinted e Gemini estrae i prezzi.' },
       { tab: 'annuncio', sel: '[data-tour=testi]', title: '4 · Annuncio', text: 'Titolo, descrizione e valori dei menu di Vinted, da copiare con un tocco.' },
       { tab: 'ai', sel: '[data-tour=prova]', title: '5 · Immagini AI', text: 'Nano Banana crea la prova su di te (fronte, lato, retro) e il manichino. Ogni immagine aspetta la tua approvazione.' },
+      { tab: 'ai', sel: '[data-tour=app-gemini]', title: 'Senza pagare', text: 'Con l\'app Gemini generi tu le immagini gratis: qui prepari foto e istruzioni, poi importi il risultato e lo approvi.' },
       { tab: 'vendita', sel: '[data-tour=pubblica]', title: '6 · Pubblica', text: 'Sul telefono: "Salva tutte le foto" le mette nella galleria in ordine; poi copi i testi e pubblichi dall\'app Vinted.' },
       { tab: 'vendita', sel: '[data-tour=offerta]', title: 'Offerte e vendita', text: 'Scrivi l\'offerta ricevuta e ti dico come rispondere. Quando vendi registra l\'incasso: i prezzi futuri imparano dalle tue vendite.' },
     ] };
@@ -364,19 +365,40 @@
         <p class="small muted" style="margin-top:10px">${esc(nome)} · costo stimato ${usd(cM)}</p>
         <button class="btn" type="button" id="ai-man" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Genera manichino</button></div>
     </div>
+    <div class="card" data-tour="app-gemini">
+      <div class="spread"><h2 style="margin:0">Gratis con l'app Gemini (a mano)</h2><span class="chip ok">0 €</span></div>
+      <p class="small muted">Nessun costo: generi tu l'immagine nell'app Gemini con il tuo account Google e poi la importi qui, dove la approvi come le altre. Di solito la qualità è più bassa (spesso 1K) e Google decide i limiti giornalieri.</p>
+      <label class="lab" for="ag-scelta">Cosa vuoi generare</label>
+      <select id="ag-scelta">${S.VISTE.map(v => `<option value="${v}" ${!rif[v] && !cfg.consenti_viste_senza_riferimento ? 'disabled' : ''}>su di te · ${v}${rif[v] ? '' : ' (manca la tua foto)'}</option>`).join('')}
+        ${['busto', 'intero', 'testa'].map(t => `<option value="manichino_${t}" ${t === man ? 'selected' : ''}>manichino · ${t}${t === man ? ' (consigliato)' : ''}</option>`).join('')}</select>
+      <ol class="check-list" style="margin-top:12px">
+        <li><b>Salva le foto da allegare</b> <span class="small muted" id="ag-n"></span>
+          <div class="row" style="margin-top:6px"><button class="btn sec sm" type="button" id="ag-share">${icon('share')} Salva / condividi le foto</button>
+          <button class="btn ghost sm" type="button" id="ag-zip">${icon('download')} Scarica .zip</button></div></li>
+        <li><b>Copia le istruzioni</b>
+          <div class="row" style="margin-top:6px"><button class="btn sec sm" type="button" id="ag-copia">${icon('copy')} Copia istruzioni</button></div>
+          <details class="acc" style="margin-top:8px"><summary>Leggi le istruzioni</summary><div><pre class="out" id="ag-testo" style="max-height:260px;overflow:auto"></pre></div></details></li>
+        <li><b>Apri Gemini</b>, nuova chat: allega le foto, incolla le istruzioni e invia. Se c'è la scelta, usa il modello per le immagini più nuovo. Poi scarica l'immagine.
+          <div class="row" style="margin-top:6px"><a class="btn sec sm" href="${esc(Gemini.URL_APP)}" target="_blank" rel="noopener">${icon('ext')} Apri Gemini</a></div></li>
+        <li><b>Importa qui l'immagine</b>: la trovi nell'elenco qui sotto, da approvare.
+          <div class="row" style="margin-top:6px"><label class="btn sm">${icon('upload')} Importa immagine<input type="file" accept="image/*" id="ag-file" hidden></label></div></li>
+      </ol>
+      <div id="ag-avvisi"></div>
+      <p class="small muted" style="margin:8px 0 0">Nell'app Gemini valgono le regole sulla privacy del tuo account Google: lì carichi le tue foto tu.</p>
+    </div>
     <div id="ai-lista">${ai.map(x => `<div class="card">
       <div class="spread"><h2 style="margin:0">${esc(String(x.vista).replace(/_/g, ' '))}</h2>
         <span class="chip ${{ approvata: 'ok', rifiutata: 'bad', errore: 'bad' }[x.stato] || 'warn'}">${esc(String(x.stato).replace(/_/g, ' '))}</span></div>
       ${(x.avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
       ${x.blob ? `<div class="side-by" style="margin-top:12px">
-        <figure><figcaption>Generata · ${x.w}×${x.h} · ${esc(x.modello || '')}</figcaption><img data-ai="${x.id}" alt="immagine generata"></figure>
+        <figure><figcaption>${x.manuale ? 'Importata' : 'Generata'} · ${x.w}×${x.h} · ${esc(x.modello || '')}</figcaption><img data-ai="${x.id}" alt="immagine generata"></figure>
         <figure><figcaption>Da confrontare</figcaption><img data-cf="${x.id}" alt="riferimento"></figure></div>
       <p class="small" style="margin-top:10px">Controlla: volto · ogni tatuaggio · corporatura · colore e stampa del capo · difetti · lunghezza.</p>
       <div class="row">
         ${x.stato !== 'approvata' ? `<button class="btn sm" type="button" data-st="approvata" data-id="${x.id}">${icon('check')} Approva</button>` : ''}
         ${x.stato !== 'rifiutata' ? `<button class="btn sec sm" type="button" data-st="rifiutata" data-id="${x.id}">Rifiuta</button>` : ''}
         <button class="btn ghost sm" type="button" data-png="${x.id}">${icon('download')} PNG</button>
-        <button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Rigenera</button></div>` : `<div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Riprova</button></div>`}
+        ${x.manuale ? `<button class="btn ghost sm" type="button" data-sost="${esc(x.vista)}">${icon('upload')} Sostituisci</button>` : `<button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Rigenera</button>`}</div>` : `<div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Riprova</button></div>`}
     </div>`).join('')}</div>`;
     const perId = new Map(ai.map(f => [f.id, f]));
     $$('[data-ai]', el).forEach(im => { const f = perId.get(+im.dataset.ai); im.src = UI.url(f.mini || f.blob); im.onclick = () => UI.lightbox(UI.url(f.blob)); });
@@ -391,6 +413,38 @@
     $('#ai-prova', el).onclick = () => { const v = $$('[data-v]', el).filter(c => c.checked).map(c => c.dataset.v); if (!v.length) { UI.toast('Scegli almeno una vista.', 'warn'); return; } prova(v); };
     $('#ai-man', el).onclick = () => mani($('#ai-tipo', el).value || null);
     $$('[data-rigen]', el).forEach(b => b.onclick = () => { const v = b.dataset.rigen; v.startsWith('manichino_') ? mani(v.slice(10)) : prova([v]); });
+
+    // via gratuita con l'app Gemini
+    const sel = $('#ag-scelta', el), fileIn = $('#ag-file', el);
+    if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = 'manichino_' + (man || 'busto');
+    let kit = null, kitPer = null, destinazione = null;
+    const prepara = async () => {
+      if (kit && kitPer === sel.value) return kit;
+      $('#ag-n', el).textContent = '(preparo…)';
+      try {
+        kit = await S.kitApp(id, sel.value); kitPer = sel.value;
+        $('#ag-n', el).textContent = `(${kit.files.length} foto: ${kit.files.map(f => f.name).join(', ')})`;
+        $('#ag-testo', el).textContent = kit.prompt;
+        $('#ag-avvisi', el).innerHTML = kit.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
+      } catch (e) { kit = null; $('#ag-n', el).textContent = ''; V.errore(e); }
+      return kit;
+    };
+    sel.onchange = () => { kit = null; prepara(); };
+    prepara();
+    $('#ag-share', el).onclick = async () => {
+      const k = await prepara(); if (!k) return;
+      const r = await UI.condividi(k.files, 'Foto per Gemini');
+      if (r === 'no' || r.startsWith('errore')) { UI.toast('Questo browser non può condividere le foto: scarico lo .zip.', 'warn'); UI.scarica(await S.zipFile(k.files), `foto-per-gemini-${sel.value}.zip`); }
+    };
+    $('#ag-zip', el).onclick = async () => { const k = await prepara(); if (k) UI.scarica(await S.zipFile(k.files), `foto-per-gemini-${sel.value}.zip`); };
+    $('#ag-copia', el).onclick = async () => { const k = await prepara(); if (k) UI.copia(k.prompt, $('#ag-copia', el)); };
+    $$('[data-sost]', el).forEach(b => b.onclick = () => { destinazione = b.dataset.sost; fileIn.click(); });
+    fileIn.onchange = async () => {
+      const f = fileIn.files[0], dove = destinazione || sel.value; destinazione = null; fileIn.value = '';
+      if (!f) return;
+      try { await S.importaAI(id, dove, f); UI.toast('Immagine importata: confrontala e approvala solo se è fedele.'); agg(['ai', 'foto', 'annuncio', 'vendita']); }
+      catch (e) { V.errore(e, 'Importazione'); }
+    };
   };
 
   // ================================================================== PUBBLICA E VENDI

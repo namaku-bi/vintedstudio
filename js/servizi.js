@@ -343,6 +343,41 @@
     } catch (e) { UI.job.fine(signal.aborted ? 'Annullato.' : e.message, false); if (!signal.aborted) throw e; }
   });
 
+  // ------------------------------------------------------------------ via gratuita: app Gemini usata a mano
+  /** foto da allegare e istruzioni da incollare nell'app Gemini, per una vista ('fronte'|'lato'|'retro') o un manichino ('manichino_busto'...) */
+  S.kitApp = async function (aid, scelta) {
+    const cfg = await S.cfg(), rif = await S.rif(), a = await S.articolo(aid), lista = await S.foto(aid);
+    S.ricalcola(a, cfg, await S.vendite(), lista);
+    const capo = (await fotoCapo(lista, cfg, a)).slice(0, 3), files = [], avvisi = [];
+    if (!capo.length) throw new Error('Nessuna foto del capo.');
+    let nCapo = 0;
+    const nomeCapo = () => `capo_${++nCapo}.jpg`;
+    let prompt;
+    if (scelta.startsWith('manichino_')) {
+      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, scelta.slice(10), cfg.manichino_misure);
+    } else {
+      if (!rif.fronte) throw new Error('Manca la tua foto frontale: aggiungila in Impostazioni › Le tue foto.');
+      const persone = [rif[scelta] ? scelta : null, scelta !== 'fronte' ? 'fronte' : null].filter(Boolean);
+      if (!rif[scelta]) avvisi.push(`Manca la tua foto "${scelta}": corpo e tatuaggi di quel lato verrebbero inventati.`);
+      for (const v of persone) files.push(new File([await S.jpeg(rif[v], 2048, 0.92)], `tu_${v}.jpg`, { type: 'image/jpeg' }));
+      prompt = Gemini.promptProvaApp(a.campi || {}, a.vestibilita, cfg.profilo, scelta);
+    }
+    for (const f of capo) files.push(new File([await S.jpeg(f.blob, 2048, 0.92)], nomeCapo(), { type: 'image/jpeg' }));
+    files.push(new File([await S.scena(cfg)], 'stanza_parquet.jpg', { type: 'image/jpeg' }));
+    return { prompt, files, avvisi };
+  };
+  /** importa un'immagine generata a mano: va nell'elenco da approvare, come le altre */
+  S.importaAI = async function (aid, scelta, file) {
+    const mini = await S.jpeg(file, 900, 0.82), dim = await S.dimensioni(file);
+    if (scelta.startsWith('manichino_')) for (const v of await S.foto(aid)) if (v.tipo === 'ai' && String(v.vista).startsWith('manichino')) await DB.del('foto', v.id);
+    const avvisi = ['Generata a mano nell\'app Gemini: confrontala con molta attenzione (volto, ogni tatuaggio, corporatura, colore e difetti del capo) prima di approvarla.'];
+    if (Math.max(dim.w, dim.h) < 1200) avvisi.push(`Risoluzione ${dim.w}×${dim.h}: su Vinted si vedrà meno nitida delle altre foto.`);
+    const blob = file.slice(0, file.size, file.type || 'image/png');
+    await salvaAI(aid, scelta, { stato: 'da_approvare', blob, mini, modello: 'app Gemini (a mano)', manuale: true, avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
+    return S.aggiornaCalcoli(aid);
+  };
+  S.zipFile = async files => { const z = new JSZip(); files.forEach((f, i) => z.file(`${i + 1}_${f.name}`, f)); return z.generateAsync({ type: 'blob', compression: 'STORE' }); };
+
   S.statoAI = async (aid, id, stato) => { const f = await DB.get('foto', id); if (!f) return; f.stato = stato; await DB.put('foto', f); await S.aggiornaCalcoli(aid); };
 
   S.precompila = aid => S.inCoda(async () => {
