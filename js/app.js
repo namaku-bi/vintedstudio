@@ -3,7 +3,7 @@
   'use strict';
   const { icon, $, $$ } = UI;
   const V = g.V;
-  V.VERSIONE = '1.0.1';
+  V.VERSIONE = '1.0.2';
 
   const MENU = [
     ['', 'home', 'Articoli', 'Articoli'], ['nuovo', 'plus', 'Nuovo articolo', 'Nuovo'], ['collegamenti', 'link', 'Collegamenti', 'Collega'],

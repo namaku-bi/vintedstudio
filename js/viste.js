@@ -204,7 +204,7 @@
       <p class="small muted">Serve per prova virtuale, manichino, lettura etichette e screenshot. La chiave resta salvata solo in questo browser e viene inviata solo a Google.</p>
       <ol class="small" style="padding-left:20px;margin:8px 0 14px">
         <li>Apri <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio › API Keys</a> con il tuo account Google e crea una chiave.</li>
-        <li>Per generare immagini serve la fatturazione attiva sul progetto della chiave: il piano gratuito di solito non include i modelli di immagini.</li>
+        <li><b>Senza pagare</b>: con la chiave gratuita funzionano "Leggi foto ed etichette" e la lettura degli screenshot. Le <b>immagini</b> (prova virtuale, manichino, prova di generazione) invece si pagano sempre, perché Google non ha un piano gratuito per i modelli di immagini via API: se non vuoi spendere, non premere quei pulsanti.</li>
         <li>Incolla qui la chiave e premi "Salva e verifica".</li>
       </ol>
       <label class="lab" for="g-key">Chiave API Gemini</label>

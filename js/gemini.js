@@ -6,10 +6,10 @@
 
   const MODELLI = {
     'gemini-3-pro-image': { nome: 'Nano Banana Pro', riserva: ['gemini-3-pro-image-preview'], nota: 'qualità massima, segue meglio istruzioni complesse come la vestibilità' },
-    'gemini-3.1-flash-image': { nome: 'Nano Banana 2', riserva: ['gemini-3.1-flash-image-preview'], nota: 'più veloce ed economico' },
+    'gemini-nano-banana-2.1': { nome: 'Nano Banana 2.1', riserva: ['gemini-3.1-flash-image'], nota: 'più veloce ed economico (sostituisce Nano Banana 2, dismesso da Google)' },
   };
   // modelli di testo (lettura etichette e screenshot), dal più recente: si usa il primo disponibile
-  const TESTO = ['gemini-3.5-flash', 'gemini-3-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+  const TESTO = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash', 'gemini-2.5-flash'];
   const unici = a => a.filter((x, i) => x && a.indexOf(x) === i);
   const nomeModello = id => (MODELLI[id] || {}).nome || Object.keys(MODELLI).filter(k => (MODELLI[k].riserva || []).includes(id)).map(k => MODELLI[k].nome)[0] || id;
   // prezzi verificati (USD per immagine generata): Nano Banana Pro 0,134 $ fino a 2K, 0,24 $ in 4K

@@ -1,6 +1,6 @@
 /* Vinted Studio — service worker: l'app si apre anche senza rete.
    Strategia "prima la rete": gli aggiornamenti pubblicati arrivano subito, la copia salvata serve solo offline. */
-const CACHE = 'vs-app-v2';
+const CACHE = 'vs-app-v3';
 const FILE = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icone/icona-192.png', 'icone/favicon.png', 'icone/icona.svg',
   'js/lib/jszip.min.js', 'js/dati.js', 'js/db.js', 'js/immagini.js', 'js/worker.js', 'js/scontorno.js', 'js/gemini.js',
   'js/ui.js', 'js/servizi.js', 'js/viste.js', 'js/articolo.js', 'js/app.js'];
