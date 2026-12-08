@@ -1,10 +1,15 @@
 /* Vinted Studio — elaborazione delle foto nel browser.
    Funziona sia in un Web Worker (consigliato: la pagina resta reattiva) sia nella pagina.
 
-   Garanzie di fedeltà, come nella versione per PC:
-   - i pixel del capo NON vengono generati né ritoccati: cambia solo lo sfondo;
+   Garanzie di fedeltà:
+   - il capo NON viene generato né ridisegnato: cambia lo sfondo; l'unico ritocco locale è togliere
+     pelucchi e fili chiari ISOLATI dai capi scuri (mai su etichette, dettagli, tessuti con puntini o
+     riflessi, né quando nei dati ci sono difetti che potrebbero somigliare a pelucchi);
    - la luce si alza con un solo guadagno uguale per i tre canali, in luce lineare:
      un capo nero resta nero, i rapporti tra i colori restano veri;
+   - il bilanciamento del bianco usa solo zone chiare e neutre dello SFONDO (mai il colore del capo)
+     e si applica uguale a tutta la foto, con correzione limitata;
+   - la foto si raddrizza solo se le linee della scena indicano con sicurezza un'inclinazione di pochi gradi;
    - difetti e dettagli restano come nella foto originale;
    - l'uscita ha la risoluzione della foto (salvo il limite di 16 MP dei browser);
    - i dati EXIF (posizione GPS compresa) non vengono copiati. */
@@ -391,7 +396,7 @@
     return { copertura: Math.round(duri / (W * H) * 1000) / 1000, tocca_bordi: Object.keys(tocca).filter(k => tocca[k]), incertezza_bordi: Math.round(incerti / (perim + 1) * 100) / 100 };
   }
 
-  function guadagno(px, alfa, W, H, cfg) {
+  function guadagno(px, alfa, W, H, cfg, rifY) {
     const ev = Math.pow(2, +cfg.ev_manuale || 0);
     if (cfg.luminosita_auto === false) return ev;
     const N = 2048, hs = new Uint32Array(N + 1), ho = new Uint32Array(N + 1);
@@ -403,10 +408,237 @@
       if (alfa[i] > 230) { const M = Math.max(S2L[px[i * 4]], S2L[px[i * 4 + 1]], S2L[px[i * 4 + 2]]); ho[Math.min(N, (M * N) | 0)]++; no++; }
     }
     const perc = (hh, tot, q) => { const lim = tot * q; let c = 0; for (let k = 0; k <= N; k++) { c += hh[k]; if (c >= lim) return (k + 0.5) / N; } return 1; };
-    let gg = (+cfg.bianco_obiettivo || 0.92) / Math.max(perc(hs, n, 0.995), 1e-3);
+    // con un bianco di riferimento (lenzuolo, parete chiara) la luce si regola su quello: il capo resta chiaro o scuro come è davvero
+    let gg = rifY ? 0.84 / Math.max(rifY, 1e-3) : (+cfg.bianco_obiettivo || 0.92) / Math.max(perc(hs, n, 0.995), 1e-3);
     if (no > 100) gg = Math.min(gg, 0.985 / Math.max(perc(ho, no, 0.997), 1e-3));
     gg *= ev;
     return Math.max(+cfg.guadagno_min || 1, Math.min(+cfg.guadagno_max || 1.6, gg));
+  }
+
+  // ------------------------------------------------------------- verso e inclinazione
+  /** inclinazione dominante delle linee dritte (gradi; positivo = linee ruotate in senso orario) */
+  function inclinazioneDaGrigi(Y0, w, h) {
+    const Y = sfoca(Y0, w, h, 1.0), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const a = Y[i - w - 1], b = Y[i - w], c = Y[i - w + 1], d = Y[i - 1], f = Y[i + 1], g_ = Y[i + w - 1], hh = Y[i + w], k = Y[i + w + 1];
+      gx[i] = (c + 2 * f + k) - (a + 2 * d + g_); gy[i] = (g_ + 2 * hh + k) - (a + 2 * b + c); mag[i] = Math.hypot(gx[i], gy[i]);
+    }
+    let Jxx = new Float32Array(n), Jyy = new Float32Array(n), Jxy = new Float32Array(n);
+    for (let i = 0; i < n; i++) { Jxx[i] = gx[i] * gx[i]; Jyy[i] = gy[i] * gy[i]; Jxy[i] = gx[i] * gy[i]; }
+    Jxx = sfoca(Jxx, w, h, 1.5); Jyy = sfoca(Jyy, w, h, 1.5); Jxy = sfoca(Jxy, w, h, 1.5);
+    const campione = []; for (let i = 0; i < n; i += 7) campione.push(mag[i]);
+    campione.sort((p, q) => p - q);
+    const soglia = Math.max(0.12, campione[Math.floor(campione.length * 0.85)] || 0);
+    const B = 360, hist = new Float64Array(B);
+    for (let i = 0; i < n; i++) {
+      if (mag[i] < soglia) continue;
+      const a = Jxx[i] - Jyy[i], b = 2 * Jxy[i], tr = Jxx[i] + Jyy[i]; if (tr <= 1e-9) continue;
+      const coe = Math.sqrt(a * a + b * b) / tr; if (coe < 0.7) continue;
+      const fi = 0.5 * Math.atan2(b, a) * 180 / Math.PI, ang = ((fi % 90) + 135) % 90 - 45;
+      hist[Math.min(B - 1, Math.floor((ang + 45) * 4))] += mag[i] * coe * coe;
+    }
+    const sm = new Float64Array(B), K = [0.05, 0.12, 0.2, 0.26, 0.2, 0.12, 0.05];
+    for (let i = 0; i < B; i++) { let v = 0; for (let k = -3; k <= 3; k++) v += hist[(i + k + B) % B] * K[k + 3]; sm[i] = v; }
+    let tot = 0; for (let i = 0; i < B; i++) tot += hist[i];
+    if (tot <= 0) return { ok: false, motivo: 'nessuna linea dritta' };
+    let best = -1; for (let i = 37 * 4 - 4; i <= 53 * 4 + 4; i++) if (best < 0 || sm[i] > sm[best]) best = i; // tra -8° e +8°
+    let vicino = 0, somma = 0;
+    for (let k = -4; k <= 4; k++) { const b = best + k; vicino += hist[b]; somma += hist[b] * ((b + 0.5) / 4 - 45); }
+    const angolo = vicino > 0 ? somma / vicino : (best + 0.5) / 4 - 45, y1 = sm[best];
+    const conc = vicino / tot, rapporto = y1 / (tot / B);
+    return { ok: true, angolo, conc, rapporto };
+  }
+  /** stima l'inclinazione di una foto: corregge solo se le linee sono nette e l'angolo è piccolo */
+  function stimaInclinazione(bitmap) {
+    const W = bitmap.width, H = bitmap.height, s = Math.min(1, 640 / Math.max(W, H)), w = Math.max(8, Math.round(W * s)), h = Math.max(8, Math.round(H * s));
+    const c = tela(w, h), x = c2d(c); x.imageSmoothingQuality = 'high'; x.drawImage(bitmap, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, Y = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) Y[i] = (0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]) / 255;
+    c.width = c.height = 0;
+    const r = inclinazioneDaGrigi(Y, w, h);
+    if (!r.ok) return { correggi: false, angolo: 0, motivo: r.motivo };
+    const a = Math.round(r.angolo * 10) / 10, netto = r.conc >= 0.15 && r.rapporto >= 8;
+    return { correggi: netto && Math.abs(a) >= 0.5 && Math.abs(a) <= 7, angolo: a, conc: Math.round(r.conc * 100) / 100, rapporto: Math.round(r.rapporto * 10) / 10 };
+  }
+  /** ruota di quarti di giro (senso orario) e corregge una piccola inclinazione, ritagliando i bordi vuoti */
+  async function ruota(bmp, quarti, angolo) {
+    const q = ((quarti % 360) + 360) % 360, W = bmp.width, H = bmp.height;
+    const W1 = q % 180 ? H : W, H1 = q % 180 ? W : H, t = Math.abs(angolo || 0) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
+    const k = t ? Math.min(W1 / (W1 * co + H1 * si), H1 / (W1 * si + H1 * co)) : 1;
+    const W2 = Math.max(1, Math.floor(W1 * k)), H2 = Math.max(1, Math.floor(H1 * k)), C = tela(W2, H2), X = c2d(C);
+    X.imageSmoothingQuality = 'high'; X.translate(W2 / 2, H2 / 2); X.rotate((q - (angolo || 0)) * Math.PI / 180); X.drawImage(bmp, -W / 2, -H / 2);
+    const out = await createImageBitmap(C); C.width = C.height = 0;
+    return out;
+  }
+
+  // ------------------------------------------------------------- bianco di riferimento
+  /** cerca zone chiare e quasi neutre dello SFONDO originale (lenzuolo, parete): mai il capo */
+  function riferimentoBianco(px, alfa, W, H, maxCroma = 0.40) {
+    const N = 2048, hs = new Uint32Array(N + 1); let nb = 0;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const i = y * W + x; if (alfa[i] >= 20) continue;
+      const Y = 0.2126 * S2L[px[i * 4]] + 0.7152 * S2L[px[i * 4 + 1]] + 0.0722 * S2L[px[i * 4 + 2]]; hs[Math.min(N, (Y * N) | 0)]++; nb++;
+    }
+    if (nb < 2000) return null;
+    let lim = nb * 0.6, c = 0, sogliaY = 1; for (let k = 0; k <= N; k++) { c += hs[k]; if (c >= lim) { sogliaY = k / N; break; } }
+    const R = [], G = [], Bb = [];
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const i = y * W + x; if (alfa[i] >= 20) continue;
+      const r = px[i * 4], g_ = px[i * 4 + 1], b = px[i * 4 + 2], mx = Math.max(r, g_, b), mn = Math.min(r, g_, b);
+      if (mx >= 250 || mx < 90 || (mx - mn) / mx > maxCroma) continue;
+      // solo superfici lisce (lenzuolo, parete): le venature del legno o i disegni non sono un riferimento
+      if (x + 2 < W && y + 2 < H) { const l = k => 0.2126 * S2L[px[k * 4]] + 0.7152 * S2L[px[k * 4 + 1]] + 0.0722 * S2L[px[k * 4 + 2]], y0_ = l(i); if (Math.abs(l(i + 2) - y0_) + Math.abs(l(i + 2 * W) - y0_) > 0.03) continue; }
+      const neutro = (mx - mn) / mx < 0.06, caldo = r >= g_ && g_ >= b, freddo = b >= g_ && g_ >= r;
+      if (!neutro && !caldo && !freddo) continue; // colori veri (verde, rosso…) non sono un riferimento
+      const Y = 0.2126 * S2L[r] + 0.7152 * S2L[g_] + 0.0722 * S2L[b]; if (Y < sogliaY) continue;
+      R.push(S2L[r]); G.push(S2L[g_]); Bb.push(S2L[b]);
+    }
+    if (R.length < Math.max(1500, nb * 0.12)) return null;
+    const med = a => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+    const r = med(R), g_ = med(G), b = med(Bb);
+    return { r, g: g_, b, copertura: Math.round(R.length / nb * 100) / 100 };
+  }
+  /** bilanciamento del bianco: guadagni per canale uguali su tutta la foto, correzione limitata */
+  // 'prudente': lo sfondo potrebbe essere beige o crema, quindi si corregge poco; 'bianco': la venditrice fotografa su bianco
+  const MODI_WB = { prudente: { forza: 0.6, lim: 0.10 }, bianco: { forza: 0.9, lim: 0.22 } };
+  function bilanciaBianco(px, W, H, rif, modo) {
+    const m_ = MODI_WB[modo] || MODI_WB.prudente, lo = 1 - m_.lim, hi = 1 + m_.lim;
+    let kr = Math.pow(rif.g / rif.r, m_.forza), kb = Math.pow(rif.g / rif.b, m_.forza);
+    kr = Math.max(lo, Math.min(hi, kr)); kb = Math.max(lo, Math.min(hi, kb));
+    if (Math.max(Math.abs(Math.log(kr)), Math.abs(Math.log(kb))) < 0.025) return null;
+    const m = Math.max(kr, 1, kb), k = [kr / m, 1 / m, kb / m], lut = k.map(f => { const t = new Uint8ClampedArray(256); for (let v = 0; v < 256; v++) t[v] = l2s(S2L[v] * f); return t; });
+    for (let i = 0, n = W * H * 4; i < n; i += 4) { px[i] = lut[0][px[i]]; px[i + 1] = lut[1][px[i + 1]]; px[i + 2] = lut[2][px[i + 2]]; }
+    const caldo = kb > kr, forza = Math.round(Math.max(Math.abs(kr - 1), Math.abs(kb - 1)) * 100);
+    return { kr: Math.round(kr * 1000) / 1000, kb: Math.round(kb * 1000) / 1000, k, tipo: caldo ? 'calda' : 'fredda', forza, al_limite: [kr, kb].some(v => v === lo || v === hi) };
+  }
+
+  // ------------------------------------------------------------- pelucchi sui capi scuri
+  /** minimo o massimo mobile (van Herk) su righe e colonne: costo indipendente dal raggio */
+  function minMax(a, w, h, r, massimo) {
+    const k = 2 * r + 1, L = Math.max(w, h) + 2 * r + k, buf = new Float32Array(L), G = new Float32Array(L), Hh = new Float32Array(L);
+    const pad = massimo ? -3e38 : 3e38, t = new Float32Array(w * h), out = new Float32Array(w * h);
+    const passo = (src, dst, n, base, stride) => {
+      const m = n + 2 * r;
+      for (let i = 0; i < m; i++) { const j = i - r; buf[i] = j < 0 || j >= n ? pad : src[base + j * stride]; }
+      if (massimo) {
+        for (let i = 0; i < m; i++) { const v = buf[i]; G[i] = i % k === 0 ? v : (G[i - 1] > v ? G[i - 1] : v); }
+        for (let i = m - 1; i >= 0; i--) { const v = buf[i]; Hh[i] = i === m - 1 || (i + 1) % k === 0 ? v : (Hh[i + 1] > v ? Hh[i + 1] : v); }
+        for (let j = 0; j < n; j++) { const p = Hh[j], q = G[j + 2 * r]; dst[base + j * stride] = p > q ? p : q; }
+      } else {
+        for (let i = 0; i < m; i++) { const v = buf[i]; G[i] = i % k === 0 ? v : (G[i - 1] < v ? G[i - 1] : v); }
+        for (let i = m - 1; i >= 0; i--) { const v = buf[i]; Hh[i] = i === m - 1 || (i + 1) % k === 0 ? v : (Hh[i + 1] < v ? Hh[i + 1] : v); }
+        for (let j = 0; j < n; j++) { const p = Hh[j], q = G[j + 2 * r]; dst[base + j * stride] = p < q ? p : q; }
+      }
+    };
+    for (let y = 0; y < h; y++) passo(a, t, w, y * w, 1);
+    for (let x = 0; x < w; x++) passo(t, out, h, x, w);
+    return out;
+  }
+  /** toglie pelucchi e fili chiari ISOLATI dai capi scuri; tutto il resto resta com'è */
+  function togliPelucchi(px, alfa, W, H, debug) {
+    let x0 = W, x1 = -1, y0 = H, y1 = -1, nCapo = 0; const hl = new Uint32Array(256);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (alfa[i] <= 240) continue;
+      nCapo++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if ((x & 1) === 0 && (y & 1) === 0) hl[(0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) | 0]++;
+    }
+    if (nCapo < 5000) return { n: 0, motivo: 'capo troppo piccolo' };
+    let tot = 0; for (let v = 0; v < 256; v++) tot += hl[v];
+    let c = 0, mediana = 0; for (let v = 0; v < 256; v++) { c += hl[v]; if (c >= tot / 2) { mediana = v; break; } }
+    if (mediana > 90) return { n: 0, motivo: 'capo non scuro' };
+    const s = Math.max(1, Math.max(x1 - x0, y1 - y0) / 1500), mar = Math.ceil(10 * s);
+    x0 = Math.max(0, x0 - mar); y0 = Math.max(0, y0 - mar); x1 = Math.min(W - 1, x1 + mar); y1 = Math.min(H - 1, y1 + mar);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, Y = new Float32Array(w * h), fuori = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y + y0) * W + x + x0, o = i * 4;
+      Y[y * w + x] = 0.2126 * S2L[px[o]] + 0.7152 * S2L[px[o + 1]] + 0.0722 * S2L[px[o + 2]];
+      fuori[y * w + x] = alfa[i] <= 200 ? 1 : 0;
+    }
+    const r = Math.max(3, Math.round(4 * s)), O = minMax(minMax(Y, w, h, r, false), w, h, r, true);
+    const vicinoBordo = minMax(fuori, w, h, Math.ceil(4 * s), true);
+    const cand = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const j = y * w + x, i = (y + y0) * W + x + x0, o = i * 4; if (alfa[i] <= 240) continue;
+      const v = Y[j], base = O[j]; if (base > 0.12 || v - base < 0.035 || v < 2.2 * base + 0.01) continue;
+      const mx = Math.max(px[o], px[o + 1], px[o + 2]), mn = Math.min(px[o], px[o + 1], px[o + 2]);
+      if (mx - mn > 0.35 * mx) continue; // pelucchi bianchi o grigi; macchie colorate (candeggina) mai
+      cand[j] = 1;
+    }
+    // colore del vecchio sfondo: un "punto" con lo stesso colore potrebbe essere un buco, non un pelucchio
+    let br = 0, bgv = 0, bb = 0, nb = 0;
+    for (let i = 0; i < W * H; i += 13) if (alfa[i] < 13) { br += S2L[px[i * 4]]; bgv += S2L[px[i * 4 + 1]]; bb += S2L[px[i * 4 + 2]]; nb++; }
+    const sf = nb > 50 ? [br / nb, bgv / nb, bb / nb] : null;
+    const lab_ = new Int32Array(w * h), coda = new Int32Array(w * h), comp = [];
+    for (let st = 0; st < w * h; st++) {
+      if (!cand[st] || lab_[st]) continue;
+      const id = comp.length + 1; let qa = 0, qb = 0; coda[qb++] = st; lab_[st] = id;
+      const k = { id, A: 0, sx: 0, sy: 0, sxx: 0, syy: 0, sxy: 0, mnx: w, mxx: 0, mny: h, mxy: 0, bordo: false, yMax: -1, core: null };
+      while (qa < qb) {
+        const p = coda[qa++], x = p % w, y = (p / w) | 0, o = ((y + y0) * W + x + x0) * 4;
+        k.A++; k.sx += x; k.sy += y; k.sxx += x * x; k.syy += y * y; k.sxy += x * y;
+        if (x < k.mnx) k.mnx = x; if (x > k.mxx) k.mxx = x; if (y < k.mny) k.mny = y; if (y > k.mxy) k.mxy = y;
+        if (vicinoBordo[p] > 0) k.bordo = true;
+        if (Y[p] > k.yMax) { k.yMax = Y[p]; k.core = [S2L[px[o]], S2L[px[o + 1]], S2L[px[o + 2]]]; }
+        // vicinato di 2 pixel: un filo spezzato in più tratti resta un solo pelucchio
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const q = ny * w + nx; if (cand[q] && !lab_[q]) { lab_[q] = id; coda[qb++] = q; }
+        }
+      }
+      const mx_ = k.sx / k.A, my = k.sy / k.A, cxx = k.sxx / k.A - mx_ * mx_, cyy = k.syy / k.A - my * my, cxy = k.sxy / k.A - mx_ * my;
+      const l1 = (cxx + cyy) / 2 + Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
+      k.cx = mx_; k.cy = my; k.L = Math.max(1, Math.sqrt(12 * Math.max(l1, 0))); k.T = k.A / k.L;
+      const lato = Math.max(k.mxx - k.mnx + 1, k.mxy - k.mny + 1);
+      k.fibra = k.T <= 3.6 * s && k.L <= 80 * s && k.L >= 3 && k.L >= 2.2 * k.T;
+      k.punto = k.A <= 35 * s * s && lato <= 8 * s;
+      k.togli = (k.fibra || k.punto) && !k.bordo;
+      if (k.togli && k.punto && !k.fibra && sf && k.core.every((v, z) => Math.abs(v - sf[z]) < 0.06 + 0.15 * sf[z])) k.togli = false;
+      comp.push(k);
+    }
+    if (!comp.length) return { n: 0 };
+    if (debug) debug.comp = comp.map(k => ({ cx: Math.round(k.cx + x0), cy: Math.round(k.cy + y0), A: k.A, L: Math.round(k.L), T: Math.round(k.T * 10) / 10, bordo: k.bordo, fibra: k.fibra, punto: k.punto, togli: k.togli }));
+    const mp = nCapo / 1e6;
+    if (comp.length / mp > 300) return { n: 0, motivo: 'tessuto con tanti puntini chiari (mélange, lurex, stampa?)', candidati: comp.length };
+    // vicini: punti di cucitura, righe, zip e fantasie sono gruppi regolari, i pelucchi sono isolati
+    const R = 16 * s, cell = new Map(), chiave = (a, b) => a + ',' + b;
+    for (const k of comp) { const kk = chiave(Math.floor(k.cx / R), Math.floor(k.cy / R)); if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push(k); }
+    for (const k of comp) {
+      if (!k.togli) continue;
+      const gx = Math.floor(k.cx / R), gy = Math.floor(k.cy / R); let vic = 0;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of cell.get(chiave(gx + a, gy + b)) || []) if (o !== k && Math.hypot(o.cx - k.cx, o.cy - k.cy) < R) vic++;
+      if (vic >= 2) k.togli = false;
+    }
+    const via = comp.filter(k => k.togli);
+    if (via.length / mp > 80) return { n: 0, motivo: 'troppi puntini chiari: sembra il tessuto, non pelucchi', candidati: comp.length };
+    // riempimento dal tessuto intorno (strati concentrici), solo dentro il capo
+    const d = Math.max(1, Math.round(s));
+    let pixel = 0;
+    for (const k of via) {
+      const bx0 = Math.max(0, k.mnx - d - 2), by0 = Math.max(0, k.mny - d - 2), bx1 = Math.min(w - 1, k.mxx + d + 2), by1 = Math.min(h - 1, k.mxy + d + 2);
+      const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, buco = new Uint8Array(bw * bh);
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+        let dentro = false;
+        for (let dy = -d; dy <= d && !dentro; dy++) for (let dx = -d; dx <= d && !dentro; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && lab_[yy * w + xx] === k.id) dentro = true; }
+        if (dentro && alfa[(y + y0) * W + x + x0] > 240) buco[(y - by0) * bw + x - bx0] = 1;
+      }
+      for (let giro = 0; giro < 40; giro++) {
+        const fatti = [];
+        for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+          if (!buco[y * bw + x]) continue;
+          let n = 0, sr = 0, sg = 0, sb = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy; if (!dx && !dy) continue; if (xx < 0 || yy < 0 || xx >= bw || yy >= bh || buco[yy * bw + xx]) continue;
+            const i = (yy + by0 + y0) * W + xx + bx0 + x0; if (alfa[i] <= 240) continue;
+            sr += px[i * 4]; sg += px[i * 4 + 1]; sb += px[i * 4 + 2]; n++;
+          }
+          if (n >= 2) fatti.push([y * bw + x, sr / n, sg / n, sb / n]);
+        }
+        if (!fatti.length) break;
+        for (const [q, r_, g2, b2] of fatti) { const i = ((q / bw | 0) + by0 + y0) * W + (q % bw) + bx0 + x0; px[i * 4] = r_; px[i * 4 + 1] = g2; px[i * 4 + 2] = b2; buco[q] = 0; pixel++; }
+      }
+    }
+    return { n: via.length, pixel, candidati: comp.length };
   }
 
   // ------------------------------------------------------------- pipeline
@@ -445,8 +677,32 @@
       const ripiegoIncerto = rep.scontorno === 'ripiego' && q.incertezza_bordi > 6;
       if (trattamento === 'auto' && primoPiano) soloMigliora('Sembra un\'etichetta, un cartellino o un dettaglio da vicino: sfondo originale mantenuto, migliorate solo luce e nitidezza. Se invece è il capo intero, premi "Scontorna" sulla foto.');
       else if (trattamento === 'auto' && ripiegoIncerto) soloMigliora('Scontorno di ripiego troppo incerto: per non rovinare la foto ho tenuto lo sfondo originale (solo luce e nitidezza). Con il modello di scontorno attivo il risultato è migliore.');
-      else { g_ = guadagno(px, alfa, W, H, cfg); rep.guadagno = Math.round(g_ * 100) / 100; }
+      else {
+        // colore: bianco di riferimento preso dallo sfondo originale, mai dal capo
+        let rifY = 0;
+        const modoWB = cfg.bilanciamento || 'prudente';
+        if (modoWB !== 'spento') {
+          const rif = riferimentoBianco(px, alfa, W, H, modoWB === 'bianco' ? 0.45 : 0.40);
+          if (rif) {
+            const wb = bilanciaBianco(px, W, H, rif, modoWB);
+            const k = wb ? wb.k : [1, 1, 1];
+            rifY = 0.2126 * rif.r * k[0] + 0.7152 * rif.g * k[1] + 0.0722 * rif.b * k[2];
+            rep.riferimento = 'sfondo chiaro'; rep.bianco = wb ? { tipo: wb.tipo, forza: wb.forza } : null;
+            if (wb && wb.forza >= 8 && !(wb.al_limite && modoWB !== 'bianco')) rep.avvisi.push(`Luce ${wb.tipo === 'calda' ? 'calda (gialla)' : 'fredda (azzurra)'} corretta del ${wb.forza}% usando lo sfondo chiaro come riferimento: confronta il colore col capo vero.`);
+            if (wb && wb.al_limite) rep.avvisi.push(modoWB === 'bianco' ? 'Dominante di colore molto forte: correzione al massimo consentito. Per colori fedeli fotografa con luce naturale.' : 'Luce colorata: corretta solo in parte (lo sfondo potrebbe non essere bianco). Se fotografi su un lenzuolo o un cartoncino bianco, sceglilo in Impostazioni per una correzione completa.');
+          } else rep.riferimento = null;
+        }
+        // pelucchi e fili chiari isolati sui capi scuri (mai sui dettagli)
+        if (job.pelucchi === true) {
+          const pl = togliPelucchi(px, alfa, W, H);
+          rep.pelucchi = pl.n; if (pl.motivo) rep.pelucchi_motivo = pl.motivo;
+          if (pl.n) rep.avvisi.push(`Tolt${pl.n === 1 ? 'o 1 pelucchio' : `i ${pl.n} pelucchi`} o fili chiari isolati: confronta con la foto originale.`);
+        } else if (job.motivo_no_pelucchi) rep.pelucchi_motivo = job.motivo_no_pelucchi;
+        g_ = guadagno(px, alfa, W, H, cfg, rifY); rep.guadagno = Math.round(g_ * 100) / 100;
+      }
     }
+    if (job.rotazione) rep.rotazione = job.rotazione;
+    if (job.raddrizzata) rep.raddrizzata = job.raddrizzata;
 
     if (rep.dettaglio) {
       // la foto resta quella originale migliorata
@@ -558,5 +814,5 @@
     return inBlob(c, 'image/jpeg', 0.9);
   }
 
-  g.VSImg = { processa, miniatura, immagineStanza, immagineParquet, _test: { parquet, stanza, studio, bianco, nitidezza, scontornoColore, guadagno, sfoca } };
+  g.VSImg = { processa, miniatura, immagineStanza, immagineParquet, stimaInclinazione, ruota, _test: { parquet, stanza, studio, bianco, nitidezza, scontornoColore, guadagno, sfoca, inclinazioneDaGrigi, riferimentoBianco, bilanciaBianco, togliPelucchi, minMax } };
 })(self);

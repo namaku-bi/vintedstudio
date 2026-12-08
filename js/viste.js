@@ -236,8 +236,8 @@
           <td><select data-cat="${i}" aria-label="categoria">${V.opzioni(VS.CATEGORIE, g.categoria)}</select></td>
           <td class="small">${gia ? `<span class="chip warn">già importata il ${esc(gia.data)}</span>` : '<span class="chip ok">nuova</span>'}</td></tr>`; }).join('')}
         </table></div>
-        <label class="check" style="margin-top:12px"><input type="checkbox" id="imp-ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> Fai leggere foto ed etichette a Gemini e compila i campi vuoti ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; i campi compilati restano "da controllare"</span>' : '<span class="small muted">· collega Gemini in Collegamenti</span>'}</label>
-        <label class="check" style="margin-top:6px"><input type="checkbox" id="imp-testi" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> Fai scrivere a Gemini anche titolo e descrizione ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; li rileggi prima di pubblicare</span>' : ''}</label>
+        <label class="check" style="margin-top:12px"><input type="checkbox" id="imp-ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> <span>Fai leggere foto ed etichette a Gemini e compila i campi vuoti ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; i campi compilati restano "da controllare"</span>' : '<span class="small muted">· collega Gemini in Collegamenti</span>'}</span></label>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="imp-testi" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> <span>Fai scrivere a Gemini anche titolo e descrizione ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; li rileggi prima di pubblicare</span>' : ''}</span></label>
         <div class="row" style="margin-top:12px"><button class="btn" type="button" id="imp-crea">${icon('check')} Crea le bozze</button><span class="small muted" id="imp-n"></span></div>
       </div>`;
       const conta = () => { const n = $$('[data-g]', box).filter(c => c.checked).length; $('#imp-n').textContent = n ? `${n} ${n === 1 ? 'bozza' : 'bozze'}` : 'nessuna cartella selezionata'; $('#imp-crea').disabled = !n; };
@@ -437,6 +437,18 @@
           <div class="grid g2" style="margin-top:10px">${V.numero('s_max', 'Schiarita massima (×)', cfg.guadagno_max)}${V.numero('s_ombra', 'Ombra sotto il capo (0-0,6)', cfg.ombra_intensita)}</div>
         </div>
       </div>
+      <h3 style="margin:18px 0 6px">Colore, verso e pelucchi</h3>
+      <div class="grid g2">
+        <div><label class="lab" for="s_wb">Colore fedele (bilanciamento del bianco)</label>
+          <select id="s_wb">${[['prudente', 'Automatico prudente (consigliato)'], ['bianco', 'Fotografo su bianco: lenzuolo o cartoncino'], ['spento', 'Spento: colori come scattati']].map(([k, l]) => `<option value="${k}" ${(cfg.bilanciamento || 'prudente') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <p class="small muted" style="margin:6px 0 0">Il riferimento è solo lo sfondo chiaro e liscio della foto, mai il capo. Con un lenzuolo o un cartoncino bianco sotto il capo i colori vengono più fedeli.</p></div>
+        <div>
+          <label class="check"><input type="checkbox" id="s_radd" ${cfg.raddrizza !== false ? 'checked' : ''}> Raddrizza le foto storte di pochi gradi</label>
+          <label class="check"><input type="checkbox" id="s_verso" ${cfg.verso_ai !== false ? 'checked' : ''} ${cfg.gemini_api_key ? '' : 'disabled'}> <span>Gemini controlla se una foto è girata o capovolta ${cfg.gemini_api_key ? '<span class="small muted">· invia solo le foto del capo, piccole</span>' : '<span class="small muted">· collega Gemini</span>'}</span></label>
+          <label class="check"><input type="checkbox" id="s_pel" ${cfg.togli_pelucchi !== false ? 'checked' : ''}> Togli pelucchi e fili chiari isolati dai capi scuri</label>
+          <p class="small muted" style="margin:6px 0 0">Mai su etichette e dettagli, né se tra i difetti ci sono pilling, macchie o buchi, né su tessuti con puntini, righe o riflessi.</p>
+        </div>
+      </div>
       <button class="btn" id="s_salva" type="button" style="margin-top:12px">${icon('check')} Salva</button>
       <p class="small muted" style="margin-top:8px">Le nuove impostazioni valgono per le prossime elaborazioni: nella scheda di un articolo usa "Rielabora".</p>
     </div>
@@ -506,7 +518,7 @@
       $('#s_seed_box').classList.toggle('hidden', k !== 'parquet'); $('#s_pav_box').classList.toggle('hidden', k !== 'foto');
       prev();
     });
-    $('#s_salva').onclick = () => salva(c => { c.luminosita_auto = $('#s_auto').checked; c.ev_manuale = +$('#s_ev').value; c.guadagno_max = Math.min(3, Math.max(1, n('s_max', 1.6))); c.ombra_intensita = Math.min(0.6, Math.max(0, n('s_ombra', 0.3))); });
+    $('#s_salva').onclick = () => salva(c => { c.bilanciamento = $('#s_wb').value; c.raddrizza = $('#s_radd').checked; c.togli_pelucchi = $('#s_pel').checked; if (!$('#s_verso').disabled) c.verso_ai = $('#s_verso').checked; c.luminosita_auto = $('#s_auto').checked; c.ev_manuale = +$('#s_ev').value; c.guadagno_max = Math.min(3, Math.max(1, n('s_max', 1.6))); c.ombra_intensita = Math.min(0.6, Math.max(0, n('s_ombra', 0.3))); });
     $('#k_salva').onclick = () => salva(c => { c.k_richiesto_incassato = n('k_k', 0.88); c.cuscinetto_offerte = n('k_cusc', 0.08); c.margine_minimo = n('k_marg', 0.3); c.comparabili_minimi = Math.max(1, Math.round(n('k_min', 4))); c.giorni_annuncio_vecchio = Math.round(n('k_vecchio', 30)); c.fee_fisso = n('f_fisso', 0.7); c.fee_pct = n('f_pct', 0.05); c.fee_soglia = n('f_soglia', 500); c.fee_pct_oltre = n('f_oltre', 0.02); }, 'Salvato: i prezzi si aggiornano quando ricalcoli un articolo.');
     $('#a_salva').onclick = () => salva(c => { c.dichiara_ai = $('#a_dich').checked; c.consenti_viste_senza_riferimento = $('#a_senza').checked; c.max_foto_capo_ai = Math.min(10, Math.max(1, Math.round(n('a_max', 6)))); c.soglia_valore_ai = n('a_soglia', 25); c.manichino_misure = { busto: n('a_busto', 96), vita: n('a_vita', 74), fianchi: n('a_fianchi', 104) }; });
     if ($('#d_pers')) $('#d_pers').onclick = async () => { const ok = await DB.chiediPersistenza(); UI.toast(ok ? 'Archivio protetto.' : 'Il browser non ha concesso la protezione: aggiungi l\'app alla schermata Home e fai backup regolari.', ok ? 'ok' : 'warn'); V.ricarica(); };
@@ -573,7 +585,11 @@
       ['Foto che vendono (e niente contestazioni)', `<ul class="check-list"><li>Luce del giorno, niente flash; capo steso, intero e senza pieghe.</li><li>Copertina: capo intero, dritto, centrato.</li>
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
-        <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li></ul>`],
+        <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Foto girate: l'app legge l'orientamento del telefono; con Gemini collegato controlla anche se una foto è di lato o capovolta. Puoi sempre girarla tu con il pulsante ${icon('rotate')} (ogni tocco = 90°).</li>
+        <li>Foto storte di pochi gradi: si raddrizzano da sole solo se nella foto ci sono linee nette (pavimento, parete, porta, bordo del capo). I bordi vuoti vengono ritagliati.</li>
+        <li>Colore fedele: la luce si regola sul bianco dello sfondo (lenzuolo, cartoncino, parete chiara), mai sul capo. Un capo nero resta nero.</li>
+        <li>Pelucchi: sui capi scuri l'app toglie solo pelucchi e fili chiari isolati. Non tocca etichette e dettagli, né i capi con pilling, macchie o buchi dichiarati tra i difetti, né i tessuti con puntini, righe, impunture chiare o riflessi. Controlla sempre "prima / dopo".</li></ul>`],
       ['Prezzo: come leggerlo', `<p><b>Pubblica a</b> include un piccolo margine per le offerte. <b>Obiettivo</b> è quanto vuoi incassare; <b>minimo</b> è sotto cui non scendere. Il piano ribassi ti dice quando abbassare.</p>
         <p class="small muted">Gli annunci in vendita costano più dei prezzi a cui si vende davvero: per questo si applica una correzione (×0,88 all'inizio), che dopo 10 vendite registrate si calibra sui tuoi dati.</p>`],
       ['Importare una cartella (anche da Google Drive)', `<p>Dal computer: <b>Articoli › Importa cartella</b>. Ogni sottocartella diventa una bozza, con lo sfondo già fatto. Scrivi il costo d'acquisto nel nome della cartella (per esempio <code>maglione zara 5€</code>); metti le foto indossate in una cartella <code>indossate</code> o chiamale <code>ind…</code>.</p>

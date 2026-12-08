@@ -114,6 +114,21 @@
     const a = st.a, ff = S.fotoFinali(a, st.lista), da = S.daElaborare(st.lista);
     const sorg = new Map(st.lista.map(f => [f.id, f]));
     const originale = x => (x.f.report && x.f.report.dettaglio) || ((sorg.get(S.chiaveFoto(x.f)) || {}).trattamento === 'originale');
+    const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+    const ritocchi = (f, r) => {
+      const src = sorg.get(f.sorgente) || {}, sid = f.sorgente, righe = [], bt = [];
+      if (r.rotazione) righe.push(`girata ${r.rotazione}°${src.rotazione_auto && !src.rotazione_manuale ? ' (Gemini)' : ''}`);
+      if (r.raddrizzata) righe.push(`raddrizzata ${num(Math.abs(r.raddrizzata))}°`);
+      if (!r.dettaglio && r.sfondo_sostituito) righe.push(r.bianco ? `colore: luce ${r.bianco.tipo} corretta ${r.bianco.forza}%` : r.riferimento ? 'colore: già neutro' : 'colore: come scattato (nessun bianco di riferimento)');
+      if (r.pelucchi) righe.push(`pelucchi tolti: ${r.pelucchi}`);
+      else if (r.pelucchi_motivo && r.pelucchi_motivo !== 'capo non scuro' && !r.dettaglio) righe.push(`<span class="muted">pelucchi: non tolti (${esc(r.pelucchi_motivo)})</span>`);
+      if (src.rotazione_auto && !src.rotazione_manuale && r.rotazione) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|rotazione_annulla">annulla rotazione</button>`);
+      if (src.raddrizza === false) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|raddrizza|null">raddrizza</button>`);
+      else if (r.raddrizzata) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|raddrizza|false">non raddrizzare</button>`);
+      if (src.pelucchi === false) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|pelucchi|null">togli pelucchi</button>`);
+      else if (r.pelucchi) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|pelucchi|false">lascia i pelucchi</button>`);
+      return (righe.map(t => `<div>${t}</div>`).join('') || '<span class="muted">nessuno</span>') + (bt.length ? `<div class="row" style="gap:4px;margin-top:4px">${bt.join('')}</div>` : '');
+    };
     const etichetta = x => x.f.tipo === 'ai' ? x.tipo : originale(x) ? 'originale' : x.tipo === 'articolo' ? 'pronta' : x.tipo;
     const rep = st.lista.filter(f => (f.tipo === 'sfondo' || f.tipo === 'indossata') && f.report).sort((x, y) => (x.ordine - y.ordine));
     const avv = rep.filter(f => f.report.avvisi.length).length;
@@ -135,6 +150,7 @@
           ${x.f.tipo !== 'ai' && (x.f.tipo === 'sfondo' || x.f.tipo === 'originale') ? (originale(x)
             ? `<button class="btn ghost icon sm" type="button" data-tr="${S.chiaveFoto(x.f)}:scontorna" aria-label="Scontorna" title="Scontorna: sfondo nuovo">${icon('cut')}</button>`
             : `<button class="btn ghost icon sm" type="button" data-tr="${S.chiaveFoto(x.f)}:originale" aria-label="Tieni originale" title="Tieni originale (etichetta o dettaglio)">${icon('tag')}</button>`) : ''}
+          ${x.f.tipo !== 'ai' ? `<button class="btn ghost icon sm" type="button" data-rot="${S.chiaveFoto(x.f)}" aria-label="Ruota di 90 gradi" title="Ruota di 90° (ogni tocco)">${icon('rotate')}</button>` : ''}
           <button class="btn ghost icon sm" type="button" data-dl="${x.f.id}" aria-label="Scarica" title="Scarica">${icon('download')}</button>
           <button class="btn ghost icon sm" type="button" data-rm="${x.f.tipo === 'ai' ? x.f.id : S.chiaveFoto(x.f)}" aria-label="Elimina" title="Elimina">${icon('trash')}</button></span></div>
       </div>`).join('') : '<p class="muted">Nessuna foto: aggiungile qui sotto.</p>'}</div>
@@ -142,10 +158,11 @@
     ${rep.length ? `<div class="card" data-tour="qa">
       <div class="spread"><h2 style="margin:0">Controllo qualità</h2><span class="chip ${avv ? 'warn' : 'ok'}">${avv ? avv + ' da guardare' : 'tutto ok'}</span></div>
       <p class="small muted">Apri "prima / dopo" per controllare che bordi e difetti siano intatti.</p>
-      <div class="scroll"><table><tr><th>Foto</th><th>Sfondo</th><th class="right">Luce</th><th>Cosa controllare</th><th></th></tr>
+      <div class="scroll"><table><tr><th>Foto</th><th>Sfondo</th><th class="right">Luce</th><th>Ritocchi</th><th>Cosa controllare</th><th></th></tr>
       ${rep.map(f => { const r = f.report; return `<tr><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : r.scontorno === 'nessuno' ? 'senza scontorno' : 'ripiego'}</div></td>
         <td>${r.dettaglio ? '<span class="chip acc">originale</span>' : r.sfondo_sostituito ? '<span class="chip ok">sostituito</span>' : '<span class="chip bad">no</span>'}</td>
         <td class="right mono">×${String(r.guadagno).replace('.', ',')}</td>
+        <td class="small">${ritocchi(f, r)}</td>
         <td class="small">${r.avvisi.length ? r.avvisi.map(w => `<div>• ${esc(w)}</div>`).join('') : '<span class="muted">niente</span>'}</td>
         <td class="nowrap">${f.confronto ? `<button class="btn ghost sm" type="button" data-pd="${f.id}">prima / dopo</button>` : ''}</td></tr>`; }).join('')}
       </table></div>
@@ -168,6 +185,25 @@
     $$('[data-tr]', el).forEach(b => b.onclick = () => {
       const [src, val] = b.dataset.tr.split(':');
       S.impostaTrattamento(id, +src, val).then(() => agg(['foto', 'vendita', 'ai'])).catch(e => V.errore(e, 'Foto'));
+    });
+    $$('[data-fo]', el).forEach(b => b.onclick = () => {
+      const [src, campo, v] = b.dataset.fo.split('|');
+      const mod = campo === 'rotazione_annulla' ? { rotazione: 0, rotazione_manuale: true } : { [campo]: v === 'null' ? undefined : v === 'true' };
+      b.disabled = true;
+      S.impostaFoto(id, { [src]: mod }).then(() => agg(['foto', 'vendita', 'ai'])).catch(e => V.errore(e, 'Foto'));
+    });
+    // rotazione: ogni tocco gira l'anteprima di 90°, l'elaborazione parte quando smetti di toccare
+    const giri = {}; let tGiri = null;
+    $$('[data-rot]', el).forEach(b => b.onclick = () => {
+      const src = b.dataset.rot; giri[src] = (giri[src] || 0) + 90;
+      $$(`[data-rot="${src}"]`, el).forEach(x => { const im = x.closest('.ph').querySelector('img'); if (im) { im.style.transition = 'transform .2s'; im.style.transform = `rotate(${giri[src]}deg)`; } });
+      clearTimeout(tGiri);
+      tGiri = setTimeout(() => {
+        const r = {}; for (const k in giri) if (giri[k] % 360) r[k] = giri[k] % 360;
+        for (const k in giri) delete giri[k];
+        if (!Object.keys(r).length) { agg(['foto']); return; }
+        S.ruotaFoto(id, r).then(() => agg(['foto', 'vendita', 'ai'])).catch(e => V.errore(e, 'Foto'));
+      }, 1200);
     });
     const lancia = opz => { S.elabora(id, opz).then(() => agg(['foto', 'vendita', 'annuncio', 'ai'])).catch(e => V.errore(e, 'Sfondi')); };
     if ($('#f-ora', el)) $('#f-ora', el).onclick = () => lancia({ ids: da.map(f => f.id) });

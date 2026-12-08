@@ -81,6 +81,22 @@ piu' luminose e nitide. I primi piani li riconosce anche da sola.
   Rileggili sempre: dove mancano misure trovi [__ cm].
 
 
+3-quater) VERSO, COLORE E PELUCCHI
+----------------------------------
+- Verso: l'app legge l'orientamento del telefono. Con Gemini collegato controlla
+  anche se una foto del capo e' di lato o capovolta (manda foto piccole, mai
+  quelle indossate). Pulsante di rotazione su ogni foto: ogni tocco = 90 gradi.
+- Foto storte di pochi gradi: si raddrizzano solo se ci sono linee nette
+  (pavimento, parete, porta, bordo del capo); i bordi vuoti vengono ritagliati.
+- Colore: la luce e il bianco si regolano sullo sfondo chiaro e liscio (lenzuolo,
+  cartoncino, parete), mai sul capo. In Impostazioni: "Automatico prudente",
+  "Fotografo su bianco" (correzione completa) oppure "Spento".
+- Pelucchi: sui capi scuri si tolgono solo pelucchi e fili chiari isolati.
+  Mai su etichette e dettagli; mai se tra i difetti ci sono pilling, macchie o
+  buchi; mai su tessuti con puntini, righe, impunture chiare o riflessi.
+  Nel Controllo qualita' trovi cosa e' stato fatto e i pulsanti per annullarlo.
+
+
 4) DATI E SICUREZZA
 -------------------
 - Le foto vengono elaborate nel browser e non escono dal dispositivo, tranne quelle

@@ -11,6 +11,7 @@
     seed_pavimento: 7, doghe_lato_corto: 7, colore_parquet: [201, 200, 197],
     luminosita_auto: true, bianco_obiettivo: 0.92, guadagno_min: 1.0, guadagno_max: 1.6, ev_manuale: 0,
     qualita_jpeg: 95, ombra_intensita: 0.30, distanza_parete: 0.10,
+    raddrizza: true, bilanciamento: 'prudente', togli_pelucchi: true, verso_ai: true,
     k_richiesto_incassato: 0.88, cuscinetto_offerte: 0.08, margine_minimo: 0.30, comparabili_minimi: 4, giorni_annuncio_vecchio: 30,
     fee_fisso: 0.70, fee_pct: 0.05, fee_soglia: 500, fee_pct_oltre: 0.02,
     dichiara_ai: true, gemini_verifica: null,
@@ -134,6 +135,41 @@
   S.daElaborare = lista => { const fatte = new Set(lista.filter(f => f.sorgente).map(f => f.sorgente)); return lista.filter(f => (f.tipo === 'originale' || f.tipo === 'indossata_orig') && !fatte.has(f.id)); };
 
   /** 'originale' (etichetta/dettaglio: niente scontorno), 'scontorna' (sempre sfondo nuovo) o 'auto' */
+  /** opzioni per singola foto (rotazione, raddrizzatura, pelucchi): si salvano sulla foto originale e la si rielabora */
+  S.impostaFoto = async function (aid, modifiche) {
+    const ids = [];
+    for (const [srcId, m] of Object.entries(modifiche)) { const f = await DB.get('foto', +srcId); if (!f) continue; Object.assign(f, m); await DB.put('foto', f); ids.push(+srcId); }
+    return ids.length ? S.elabora(aid, { ids }) : null;
+  };
+  S.ruotaFoto = function (aid, rotazioni) { // { srcId: gradi in senso orario da aggiungere }
+    return (async () => {
+      const mod = {};
+      for (const [id, d] of Object.entries(rotazioni)) { const f = await DB.get('foto', +id); if (!f) continue; mod[id] = { rotazione: (((f.rotazione || 0) + d) % 360 + 360) % 360, rotazione_manuale: true }; }
+      return S.impostaFoto(aid, mod);
+    })();
+  };
+
+  /** Gemini guarda le foto del capo (piccole, senza quelle indossate) e dice se qualcuna è girata di 90° o capovolta */
+  async function controllaVerso(src, cfg, prefisso) {
+    const da = src.filter(f => f.tipo === 'originale' && !f.verso_controllato && !f.rotazione_manuale);
+    if (!da.length) return 0;
+    UI.job.passo((prefisso || '') + 'Gemini controlla il verso delle foto…');
+    let girate = 0;
+    for (let i = 0; i < da.length; i += 10) {
+      const blocco = da.slice(i, i + 10), parti = [];
+      for (let k = 0; k < blocco.length; k++) { parti.push(Gemini.parteTesto(`Foto ${k + 1}:`)); parti.push(await Gemini.parteImmagine(blocco[k].blob, 448)); }
+      parti.push(Gemini.parteTesto(Gemini.PROMPT_VERSO));
+      const out = await Gemini.generaJSON(cfg, parti), lista = (out && Array.isArray(out.foto)) ? out.foto : [];
+      for (let k = 0; k < blocco.length; k++) {
+        const f = blocco[k], r = lista.find(x => +x.n === k + 1) || {}, gradi = +r.ruota;
+        f.verso_controllato = true;
+        if (r.sicuro === true && [90, 180, 270].includes(gradi)) { f.rotazione = gradi; f.rotazione_auto = true; girate++; }
+        await DB.put('foto', f);
+      }
+    }
+    return girate;
+  }
+
   S.impostaTrattamento = async function (aid, srcId, valore) {
     const f = await DB.get('foto', srcId); if (!f) return;
     f.trattamento = valore; await DB.put('foto', f);
@@ -329,6 +365,11 @@
       } else motivo = 'modello disattivato nelle impostazioni';
     } catch (e) { motivo = e.message; }
     const pav = cfg.sfondo === 'foto' ? await S.pavimento() : null;
+    if (cfg.gemini_api_key && cfg.verso_ai !== false) {
+      try { await controllaVerso(src, cfg, opz.prefisso); }
+      catch (e) { console.warn('controllo del verso non riuscito', e); }
+    }
+    const art = await S.articolo(aid), noPel = VS.motivoNoPelucchi((art && art.campi) || {});
     let ok = 0, n = 0, det = 0;
     const errori = [], t0 = Date.now();
     for (let i = 0; i < src.length; i++) {
@@ -338,15 +379,25 @@
       UI.job.passo(`${opz.prefisso || ''}Foto ${i + 1} di ${src.length}${resto ? ` · circa ${resto} s alla fine` : ''}`, i / src.length);
       n++;
       try {
-        const { bmp, ridotta } = await S.bitmap(f.blob);
+        let { bmp, ridotta } = await S.bitmap(f.blob);
         let maschera = null;
         const trattamento = f.trattamento || 'auto';
+        // verso giusto (quarti di giro) e piccola inclinazione; le etichette lasciate originali non si raddrizzano
+        const quarti = ((f.rotazione || 0) % 360 + 360) % 360;
+        let incl = null;
+        if (cfg.raddrizza !== false && f.raddrizza !== false && trattamento !== 'originale') incl = VSImg.stimaInclinazione(bmp);
+        const angolo = incl && incl.correggi ? incl.angolo : 0;
+        if (quarti || angolo) { const r = await VSImg.ruota(bmp, quarti, angolo); bmp.close && bmp.close(); bmp = r; }
+        const pelucchi = cfg.togli_pelucchi !== false && f.pelucchi !== false && !noPel;
+        const motivoNoPel = pelucchi ? '' : f.pelucchi === false ? 'disattivato per questa foto' : cfg.togli_pelucchi === false ? 'disattivato nelle impostazioni' : noPel;
         if (usaModello && trattamento !== 'originale') {
           try { maschera = await Scontorno.maschera(bmp, url); }
           catch (e) { Scontorno.errore(e); usaModello = false; motivo = 'errore del modello: ' + e.message; }
         }
         const pavimento = pav ? await createImageBitmap(pav) : null;
-        const res = await processa({ bitmap: bmp, cfg: copiaProfonda(cfg), maschera, modo: f.tipo === 'originale' ? 'oggetto' : 'persona', nome: f.nome, pavimento, ridotta, trattamento });
+        const res = await processa({ bitmap: bmp, cfg: copiaProfonda(cfg), maschera, modo: f.tipo === 'originale' ? 'oggetto' : 'persona', nome: f.nome, pavimento, ridotta, trattamento,
+          rotazione: quarti, raddrizzata: angolo, pelucchi, motivo_no_pelucchi: motivoNoPel });
+        if (f.rotazione_auto && quarti) res.report.avvisi.push(`Girata di ${quarti}° perché sembrava ${quarti === 180 ? 'capovolta' : 'di lato'} (controllo di Gemini). Se è sbagliato, ruotala con il pulsante sulla foto.`);
         if (!maschera && motivo && trattamento !== 'originale') res.report.motivo_ripiego = motivo;
         const tipoOut = f.tipo === 'originale' ? 'sfondo' : 'indossata';
         for (const v of await S.foto(aid)) if (v.sorgente === f.id) await DB.del('foto', v.id);

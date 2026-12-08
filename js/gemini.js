@@ -27,7 +27,7 @@
 
   /** immagine ridimensionata (lato lungo max) in JPEG, come parte della richiesta */
   async function parteImmagine(blob, lato = 2048) {
-    const bmp = await createImageBitmap(blob);
+    let bmp; try { bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(blob); }
     const s = Math.min(1, lato / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h); bmp.close && bmp.close();
@@ -282,6 +282,11 @@ DESCRIZIONE: tra ${lim.min} e ${lim.max} caratteri spazi inclusi (MAI oltre ${li
 Rispondi solo con JSON: {"titolo": "...", "descrizione": "..."}`;
   }
 
-  g.Gemini = { promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
+  const PROMPT_VERSO = `Per ciascuna foto numerata qui sopra indica di quanti gradi va ruotata IN SENSO ORARIO perché appaia dritta a chi la guarda: abiti con il collo o la vita in alto, pantaloni con la vita in alto, scarpe e borse nella loro posizione naturale, scritte di etichette e cartellini leggibili da sinistra a destra.
+Le foto dall'alto di capi stesi contano come dritte se il collo o la vita è in alto. Ignora le piccole inclinazioni di pochi gradi.
+Se la foto è già dritta, oppure non sei sicura, rispondi 0 con "sicuro": false.
+Rispondi solo con JSON: {"foto":[{"n":1,"ruota":0,"sicuro":true}]} con "ruota" uguale a 0, 90, 180 o 270.`;
+
+  g.Gemini = { PROMPT_VERSO, promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
     promptProva, promptManichino, promptProvaApp, promptManichinoApp, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI, URL_APP: 'https://gemini.google.com/app' };
 })(self);

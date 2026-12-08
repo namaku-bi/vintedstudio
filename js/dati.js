@@ -337,8 +337,16 @@
     voci.sort((a, b) => b.perc - a.perc);
     return { menu: voci.slice(0, 3).map(v => v.nome), extra: voci.slice(3).map(v => v.nome) };
   };
+  /** quando NON togliere i pelucchi: difetti dichiarati che potrebbero somigliare a pelucchi, o tessuti con puntini e riflessi */
+  VS.motivoNoPelucchi = function (c) {
+    const dif = String(c.difetti || '').toLowerCase();
+    if (/pilling|pallin|pelucch|macchi|alon|candeggin|scolor|decolor|sbiadit|buc|strapp|fil[io] tirat|smagliat|sfilacciat|bruciat|peli\b/.test(dif)) return 'nei difetti dichiarati ci sono segni che potrebbero somigliare a pelucchi (pilling, macchie, buchi…)';
+    const t = [c.materiale, c.tipo, c.stile, c.dettaglio_titolo, c.note, c.modello, c.colore].join(' ').toLowerCase();
+    if (/paillett|strass|lurex|glitter|lam[eé]\b|metallizz|borchi|perlin|brillant|lucid|vernice|raso|satin|pelle|camoscio|m[eé]lange|tweed|bouc|pois|righ|rigat|gessat|stampa|fantasia|ricam|pizzo|pium|pelliccia|\bpelo\b|teddy|ciniglia|strappat|destroyed|distressed|sfilacciat|vissut|maculat|animalier|stellin|puntin|fiocch/.test(t)) return 'il tessuto ha puntini, riflessi o fantasie che si potrebbero scambiare per pelucchi';
+    return '';
+  };
   VS.notaFoto = function (opz) {
-    const t = ['Le foto del capo sono reali: ho uniformato solo lo sfondo, etichette e dettagli sono foto originali.'];
+    const t = ['Le foto del capo sono reali: ho uniformato sfondo e luce, etichette e dettagli sono foto originali.'];
     const tipi = [opz.aiProva && 'indossate virtuali', opz.aiManichino && 'su manichino'].filter(Boolean);
     if (opz.dichiaraAI && tipi.length) t.push(`Le immagini ${tipi.join(' e ')} sono generate con AI a scopo indicativo: fanno fede le foto reali e le misure.`);
     return t.join(' ');
