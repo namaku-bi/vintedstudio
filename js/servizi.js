@@ -7,7 +7,7 @@
     soglia_valore_ai: 25, max_foto_capo_ai: 6, consenti_viste_senza_riferimento: false,
     manichino_misure: { busto: 96, vita: 74, fianchi: 104 },
     profilo: Object.assign({}, VS.PROFILO_DEFAULT),
-    usa_modello: true, url_modello: '', usa_pavimento_foto: false,
+    usa_modello: true, url_modello: '', usa_pavimento_foto: false, sfondo: 'bianco', colore_bianco: [252, 252, 251],
     seed_pavimento: 7, doghe_lato_corto: 7, colore_parquet: [201, 200, 197],
     luminosita_auto: true, bianco_obiettivo: 0.92, guadagno_min: 1.0, guadagno_max: 1.6, ev_manuale: 0,
     qualita_jpeg: 95, ombra_intensita: 0.30, distanza_parete: 0.10,
@@ -28,7 +28,14 @@
 
   // ------------------------------------------------------------------ impostazioni
   let _cfg = null;
-  S.cfg = async () => { if (!_cfg) _cfg = unisci(DEFAULT, await DB.get('config', 'cfg')); return _cfg; };
+  S.cfg = async () => {
+    if (!_cfg) {
+      const salvata = await DB.get('config', 'cfg');
+      _cfg = unisci(DEFAULT, salvata);
+      if (salvata && salvata.sfondo === undefined && salvata.usa_pavimento_foto) _cfg.sfondo = 'foto'; // chi usava la foto del pavimento la ritrova
+    }
+    return _cfg;
+  };
   S.salvaCfg = async cfg => { _cfg = cfg; await DB.put('config', copiaProfonda(cfg), 'cfg'); };
   S.urlModello = cfg => cfg.url_modello || Scontorno.MODELLO_DEFAULT;
 
@@ -100,7 +107,7 @@
     for (const file of files) {
       try {
         const mini = await S.jpeg(file, 600, 0.8), dim = await S.dimensioni(file);
-        const id = await DB.add('foto', { articolo: aid, tipo, nome: file.name || 'foto.jpg', blob: file.slice(0, file.size, file.type), mini, ordine: ++base, w: dim.w, h: dim.h });
+        const id = await DB.add('foto', { articolo: aid, tipo, nome: file.name || 'foto.jpg', blob: file.slice(0, file.size, file.type), mini, ordine: ++base, w: dim.w, h: dim.h, trattamento: file._trattamento || 'auto' });
         nuovi.push(id);
       } catch (e) { errori.push(`${file.name}: ${e.message}`); }
     }
@@ -126,6 +133,13 @@
   };
   S.daElaborare = lista => { const fatte = new Set(lista.filter(f => f.sorgente).map(f => f.sorgente)); return lista.filter(f => (f.tipo === 'originale' || f.tipo === 'indossata_orig') && !fatte.has(f.id)); };
 
+  /** 'originale' (etichetta/dettaglio: niente scontorno), 'scontorna' (sempre sfondo nuovo) o 'auto' */
+  S.impostaTrattamento = async function (aid, srcId, valore) {
+    const f = await DB.get('foto', srcId); if (!f) return;
+    f.trattamento = valore; await DB.put('foto', f);
+    return S.elabora(aid, { ids: [srcId] });
+  };
+
   S.eliminaFoto = async function (aid, id) {
     const lista = await S.foto(aid);
     for (const f of lista) if (f.id === id || f.sorgente === id) await DB.del('foto', f.id);
@@ -143,6 +157,20 @@
       dichiaraAI: cfg.dichiara_ai !== false,
     };
     const ann = VS.annuncio(c, vest, prof, opz);
+    ann.firma = VS.firmaTesto(c, opz); ann.opz = opz;
+    ann.titolo_auto = ann.titolo; ann.descrizione_auto = ann.descrizione; ann.fonte = 'automatico';
+    if (a.testo && (a.testo.titolo || a.testo.descrizione)) {
+      // testo scritto con Gemini o modificato a mano: vale quello, i dati restano per i controlli
+      ann.titolo = a.testo.titolo || ann.titolo; ann.descrizione = a.testo.descrizione || ann.descrizione;
+      // la nota sulle foto segue sempre le foto vere (es. immagini AI approvate dopo aver scritto il testo)
+      const nota = VS.notaFoto(opz), d0 = ann.descrizione;
+      if (/^Nota sulle foto:.*$/m.test(d0)) ann.descrizione = d0.replace(/^Nota sulle foto:.*$/m, 'Nota sulle foto: ' + nota);
+      else if (opz.dichiaraAI && (opz.aiProva || opz.aiManichino)) ann.descrizione = inserisciNota(d0, nota);
+      if (d0.length <= 2000 && ann.descrizione.length > 2000) ann.descrizione = accorcia(ann.descrizione, 2000);
+      ann.fonte = a.testo.fonte || 'manuale'; ann.superato = a.testo.firma !== ann.firma;
+      ann.pronto = !/\[__|\[DA COMPLETARE\]/.test(ann.descrizione) && !ann.campi_mancanti.length;
+    }
+    ann.avvisi = VS.controllaTesto(ann.titolo, ann.descrizione, c, prof);
     let pos = null;
     if (r.ok && r.mediana_comparabili) {
       const rr = r.prezzo_pubblicazione / r.mediana_comparabili;
@@ -152,6 +180,70 @@
     Object.assign(a, { vestibilita: vest, prezzo: r, annuncio: ann, posizione: pos, titolo: ann.titolo });
     return a;
   };
+  // ------------------------------------------------------------------ testi dell'annuncio
+  /** limiti di lunghezza: la nota sulle foto la aggiunge l'app, quindi Gemini scrive il resto */
+  function limiti(nota) { const max = Math.max(1200, 2000 - nota.length - 22); return { max, min: Math.max(900, max - 250) }; }
+  function inserisciNota(desc, nota) {
+    desc = String(desc || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+    const i = desc.search(/\n\s*parole chiave\s*:/i);
+    return i >= 0 ? desc.slice(0, i).trim() + '\n\nNota sulle foto: ' + nota + '\n' + desc.slice(i).replace(/^\n\s*/, '\n') : desc + '\n\nNota sulle foto: ' + nota;
+  }
+  function accorcia(desc, max) {
+    if (desc.length <= max) return desc;
+    // prima si tolgono parole chiave dalla coda, poi si taglia all'ultimo paragrafo intero
+    const m = desc.match(/\n(Parole chiave:\s*)([^\n]*)$/i);
+    if (m) {
+      let parole = m[2].split(/\s*,\s*/), base = desc.slice(0, desc.length - m[0].length);
+      while (parole.length > 4 && (base + '\n' + m[1] + parole.join(', ')).length > max) parole.pop();
+      desc = base + '\n' + m[1] + parole.join(', ');
+      if (desc.length <= max) return desc;
+    }
+    const cut = desc.slice(0, max), j = cut.lastIndexOf('\n');
+    return (j > max * 0.6 ? cut.slice(0, j) : cut).trim();
+  }
+  S.pulisciTitolo = t => String(t || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s+/g, ' ').replace(/^["'«]|["'»]$/g, '').trim();
+
+  /** Gemini scrive titolo e descrizione partendo solo dai dati del capo (nessuna foto inviata) */
+  S.scriviTesti = async function (aid, opz = {}) {
+    const cfg = await S.cfg();
+    if (!cfg.gemini_api_key) throw new Error('Collega Gemini in Collegamenti per scrivere i testi.');
+    const lista = await S.foto(aid), a = await S.articolo(aid); if (!a) return null;
+    S.ricalcola(a, cfg, await S.vendite(), lista);
+    const c = a.campi || {}, ann = a.annuncio, prof = cfg.profilo || {}, cat = c.categoria || 'altro';
+    const nota = VS.notaFoto(ann.opz), lim = limiti(nota);
+    const misure = {};
+    for (const k of VS.cat(cat)[2]) { const v = (c.misure || {})[k]; misure[VS.MISURE[k].split(',')[0].toLowerCase()] = v === undefined || v === null || v === '' ? null : (k === 'taglia_eu' ? String(v) : VS.num(v) + ' cm'); }
+    const fatti = {
+      categoria: VS.cat(cat)[0], tipologia: c.tipo || '', marca: c.marca || '', modello: c.modello || '', taglia: c.taglia || null,
+      colore: c.colore || '', composizione: c.materiale || null, condizione: VS.CONDIZIONI[VS.normCond(c.condizione)],
+      difetti: String(c.difetti || '').split(/[\n;]+/).map(x => x.trim()).filter(Boolean), dettaglio: c.dettaglio_titolo || '', stile: c.stile || '',
+      note_venditrice: c.note || '', misure_in_piano: misure,
+      vestibilita: (a.vestibilita || {}).it || [],
+      profilo_venditrice: prof.altezza_cm ? { altezza_cm: prof.altezza_cm, taglia_abituale: prof.taglia || '', foto_indossate_reali: !!ann.opz.indossateReali } : null,
+      stagione_suggerita: VS.stagione(VS.fibra(c.materiale)), parole_chiave_base: VS.paroleChiave(c), titolo_proposto: ann.titolo_auto,
+    };
+    UI.job.inizia((opz.prefisso || '') + 'Gemini scrive titolo e descrizione…', false);
+    try {
+      const out = await Gemini.generaJSON(cfg, [Gemini.parteTesto(Gemini.promptTesti(fatti, lim))], { temperature: 0.7 });
+      let titolo = S.pulisciTitolo(out && out.titolo), desc = String((out && out.descrizione) || '').trim();
+      if (!titolo || desc.length < 200) throw new Error('Gemini ha risposto con un testo incompleto: riprova.');
+      if (titolo.length > 80) titolo = titolo.slice(0, 80).replace(/\s+\S*$/, '');
+      desc = accorcia(desc, lim.max);
+      desc = accorcia(inserisciNota(desc, nota), 2000);
+      await S.aggiornaCalcoli(aid, x => { x.testo = { titolo, descrizione: desc, fonte: 'gemini', data: VS.oggi(), firma: ann.firma }; });
+      UI.job.fine((opz.prefisso || '') + 'Testo scritto: rileggilo prima di pubblicare.', true);
+      return { titolo, descrizione: desc };
+    } catch (e) { UI.job.fine(e.message, false); throw e; }
+  };
+  S.salvaTesto = async function (aid, titolo, descrizione) {
+    return S.aggiornaCalcoli(aid, a => {
+      const prima = a.testo || {};
+      a.testo = { titolo: S.pulisciTitolo(titolo), descrizione: String(descrizione || '').replace(/\r/g, '').trim(), fonte: prima.fonte === 'gemini' || prima.fonte === 'gemini_modificato' ? 'gemini_modificato' : 'manuale', data: VS.oggi(), firma: (a.annuncio || {}).firma || prima.firma };
+    });
+  };
+  S.testoAutomatico = aid => S.aggiornaCalcoli(aid, a => { delete a.testo; });
+  S.confermaTesto = aid => S.aggiornaCalcoli(aid, a => { if (a.testo) a.testo.firma = (a.annuncio || {}).firma; });
+
   S.aggiornaCalcoli = async function (aid, modifica) {
     const a = await S.articolo(aid); if (!a) return null;
     if (modifica) modifica(a);
@@ -204,12 +296,12 @@
   S.anteprimaParquet = cfg => immagine('parquet', { w: 900, h: 600, cfg: copiaProfonda(cfg) });
   const scene = new Map();
   S.scena = async cfg => {
-    const k = [cfg.seed_pavimento, cfg.colore_parquet].join('|');
+    const k = [cfg.sfondo, cfg.seed_pavimento, cfg.colore_parquet].join('|');
     if (!scene.has(k)) scene.set(k, await immagine('stanza', { w: 1152, h: 1536, cfg: copiaProfonda(cfg) }));
     return scene.get(k);
   };
 
-  const nomeUscita = (n, t) => String(n || 'foto').replace(/\.[^.]+$/, '') + (t === 'sfondo' ? '_parquet.jpg' : '_stanza.jpg');
+  const nomeUscita = (n, t) => String(n || 'foto').replace(/\.[^.]+$/, '') + '_pronta.jpg';
 
   /** sostituisce lo sfondo a TUTTE le foto indicate (nessuna esclusa: se lo scontorno fallisce, la foto esce con solo la luce e un avviso) */
   S.inAttesa = new Set(); // articoli con elaborazione in coda o in corso
@@ -235,8 +327,8 @@
         }
       } else motivo = 'modello disattivato nelle impostazioni';
     } catch (e) { motivo = e.message; }
-    const pav = cfg.usa_pavimento_foto ? await S.pavimento() : null;
-    let ok = 0, n = 0;
+    const pav = cfg.sfondo === 'foto' ? await S.pavimento() : null;
+    let ok = 0, n = 0, det = 0;
     const errori = [], t0 = Date.now();
     for (let i = 0; i < src.length; i++) {
       if (signal.aborted) break;
@@ -247,17 +339,19 @@
       try {
         const { bmp, ridotta } = await S.bitmap(f.blob);
         let maschera = null;
-        if (usaModello) {
+        const trattamento = f.trattamento || 'auto';
+        if (usaModello && trattamento !== 'originale') {
           try { maschera = await Scontorno.maschera(bmp, url); }
           catch (e) { Scontorno.errore(e); usaModello = false; motivo = 'errore del modello: ' + e.message; }
         }
         const pavimento = pav ? await createImageBitmap(pav) : null;
-        const res = await processa({ bitmap: bmp, cfg: copiaProfonda(cfg), maschera, modo: f.tipo === 'originale' ? 'oggetto' : 'persona', nome: f.nome, pavimento, ridotta });
-        if (!maschera && motivo) res.report.motivo_ripiego = motivo;
+        const res = await processa({ bitmap: bmp, cfg: copiaProfonda(cfg), maschera, modo: f.tipo === 'originale' ? 'oggetto' : 'persona', nome: f.nome, pavimento, ridotta, trattamento });
+        if (!maschera && motivo && trattamento !== 'originale') res.report.motivo_ripiego = motivo;
         const tipoOut = f.tipo === 'originale' ? 'sfondo' : 'indossata';
         for (const v of await S.foto(aid)) if (v.sorgente === f.id) await DB.del('foto', v.id);
         await DB.add('foto', { articolo: aid, tipo: tipoOut, sorgente: f.id, ordine: f.ordine, nome: nomeUscita(f.nome, tipoOut), blob: res.blob, mini: res.mini, confronto: res.confronto, report: res.report, w: res.w, h: res.h });
         if (res.report.sfondo_sostituito) ok++;
+        if (res.report.dettaglio) det++;
       } catch (e) { errori.push(`${f.nome}: ${e.message}`); }
     }
     await S.aggiornaCalcoli(aid, a => { a.errori_foto = errori; // gli errori di caricamento restano in errori_caricamento
@@ -265,7 +359,7 @@
     const annullato = signal.aborted;
     UI.job.fine(annullato ? `Interrotto: elaborate ${n} foto su ${src.length}. Le altre restano da elaborare.` :
       errori.length ? `${ok} foto con nuovo sfondo, ${errori.length} con errore: guarda la scheda Foto.` :
-      `Fatto: ${ok} di ${n} foto con sfondo parquet${usaModello ? '' : ' (scontorno di ripiego)'}. Controlla il report qualità.`, !errori.length);
+      `Fatto: ${ok} di ${n} foto con sfondo ${{ parquet: 'parquet', foto: 'del tuo pavimento' }[cfg.sfondo] || 'bianco'}${det ? `, ${det} etichett${det === 1 ? 'a' : 'e'}/dettagli lasciat${det === 1 ? 'a' : 'i'} originali` : ''}${usaModello || ok === 0 ? '' : ' (scontorno di ripiego)'}. Controlla il report qualità.`, !errori.length);
     return { n, ok, errori, annullato };
   });
 
@@ -304,7 +398,7 @@
       const ordine = VISTE.filter(v => rif[v]), parti = [];
       for (let i = 0; i < ordine.length; i++) parti.push(Gemini.parteTesto(`Image ${i + 1}: person reference, ${EN[ordine[i]]} view.`), await Gemini.parteImmagine(rif[ordine[i]]));
       for (let j = 0; j < capo.length; j++) parti.push(Gemini.parteTesto(`Image ${ordine.length + j + 1}: garment photo.`), await Gemini.parteImmagine(capo[j].blob));
-      parti.push(Gemini.parteTesto('Scene reference image (match this room, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
+      parti.push(Gemini.parteTesto('Scene reference image (match this background, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
       let fatte = 0;
       for (let k = 0; k < viste.length; k++) {
         const vista = viste[k], avvisi = [];
@@ -316,7 +410,7 @@
           avvisi.push(`Tua foto "${vista}" mancante: corpo e tatuaggi di quel lato sono INVENTATI.`);
         }
         UI.job.passo(`Nano Banana: vista ${vista} (${k + 1} di ${viste.length}) · di solito 30-90 secondi`, k / viste.length);
-        const prompt = Gemini.promptProva(a.campi || {}, a.vestibilita, cfg.profilo, vista, ordine.length, capo.length);
+        const prompt = Gemini.promptProva(a.campi || {}, a.vestibilita, cfg.profilo, vista, ordine.length, capo.length, cfg.sfondo);
         if (await generaE(aid, vista, parti.concat([Gemini.parteTesto(prompt)]), cfg, signal, avvisi)) fatte++;
       }
       await S.aggiornaCalcoli(aid);
@@ -334,8 +428,8 @@
     try {
       const parti = [];
       for (let j = 0; j < capo.length; j++) parti.push(Gemini.parteTesto(`Image ${j + 1}: garment photo.`), await Gemini.parteImmagine(capo[j].blob));
-      parti.push(Gemini.parteTesto('Scene reference image (match this room, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
-      parti.push(Gemini.parteTesto(Gemini.promptManichino(a.campi || {}, a.vestibilita, tipo, capo.length, cfg.manichino_misure)));
+      parti.push(Gemini.parteTesto('Scene reference image (match this background, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
+      parti.push(Gemini.parteTesto(Gemini.promptManichino(a.campi || {}, a.vestibilita, tipo, capo.length, cfg.manichino_misure, cfg.sfondo)));
       UI.job.passo('Nano Banana: manichino · di solito 30-90 secondi', 0.1);
       for (const v of await S.foto(aid)) if (v.tipo === 'ai' && String(v.vista).startsWith('manichino')) await DB.del('foto', v.id);
       const ok = await generaE(aid, 'manichino_' + tipo, parti, cfg, signal, []);
@@ -355,16 +449,16 @@
     const nomeCapo = () => `capo_${++nCapo}.jpg`;
     let prompt;
     if (scelta.startsWith('manichino_')) {
-      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, scelta.slice(10), cfg.manichino_misure);
+      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, scelta.slice(10), cfg.manichino_misure, cfg.sfondo);
     } else {
       if (!rif.fronte) throw new Error('Manca la tua foto frontale: aggiungila in Impostazioni › Le tue foto.');
       const persone = [rif[scelta] ? scelta : null, scelta !== 'fronte' ? 'fronte' : null].filter(Boolean);
       if (!rif[scelta]) avvisi.push(`Manca la tua foto "${scelta}": corpo e tatuaggi di quel lato verrebbero inventati.`);
       for (const v of persone) files.push(new File([await S.jpeg(rif[v], 2048, 0.92)], `tu_${v}.jpg`, { type: 'image/jpeg' }));
-      prompt = Gemini.promptProvaApp(a.campi || {}, a.vestibilita, cfg.profilo, scelta);
+      prompt = Gemini.promptProvaApp(a.campi || {}, a.vestibilita, cfg.profilo, scelta, cfg.sfondo);
     }
     for (const f of capo) files.push(new File([await S.jpeg(f.blob, 2048, 0.92)], nomeCapo(), { type: 'image/jpeg' }));
-    files.push(new File([await S.scena(cfg)], 'stanza_parquet.jpg', { type: 'image/jpeg' }));
+    files.push(new File([await S.scena(cfg)], cfg.sfondo === 'parquet' ? 'stanza_parquet.jpg' : 'studio_bianco.jpg', { type: 'image/jpeg' }));
     return { prompt, files, avvisi };
   };
   /** importa un'immagine generata a mano: va nell'elenco da approvare, come le altre */
@@ -429,6 +523,7 @@
   // ------------------------------------------------------------------ importazione di una cartella (per esempio Google Drive per desktop)
   const IMG = /\.(jpe?g|png|webp|heic|heif|gif|bmp|tiff?|avif)$/i;
   const IND_FILE = /^ind(ossat[aoe]?)?(?=[\s_\-.\d]|$)/i, IND_DIR = /indoss/i;
+  const ORIG = /etichett|cartellin|label|dettagl|difett|(^|[\s_\-])tag([\s_\-.\d]|$)|^et(?=[\s_\-.\d])/i; // foto da lasciare originali
   const PAROLE = [
     [/\b(jeans|denim)\b/i, 'jeans'], [/\b(shorts?|pantaloncin\w*|bermuda)\b/i, 'shorts'], [/\b(pantalon\w*|leggings?|joggers?|palazzo)\b/i, 'pantaloni'],
     [/\b(salopette|tut[ae]|jumpsuit)\b/i, 'tute'], [/\b(gonn[ae]|minigonna|skirt)\b/i, 'gonne'], [/\b(vestit[oi]|abit[oi]|dress|tubino|chemisier)\b/i, 'vestiti'],
@@ -455,7 +550,9 @@
       const k = chiaveCartella(nome);
       if (!gruppi.has(k)) gruppi.set(k, { chiave: k, nome, capo: [], indossate: [] });
       const g = gruppi.get(k);
-      (interni.some(d => IND_DIR.test(d)) || IND_FILE.test(nomeFile) ? g.indossate : g.capo).push(f);
+      const ind = interni.some(d => IND_DIR.test(d)) || IND_FILE.test(nomeFile);
+      if (!ind && (ORIG.test(nomeFile) || interni.some(d => ORIG.test(d)))) { try { f._trattamento = 'originale'; } catch (e) {} g.originali = (g.originali || 0) + 1; }
+      (ind ? g.indossate : g.capo).push(f);
     }
     const ord = (a, b) => percorso(a).localeCompare(percorso(b), 'it', { numeric: true });
     const lista = [...gruppi.values()].map(g => {
@@ -492,6 +589,7 @@
         const r = await S.elabora(ids[i], { prefisso: pre }).catch(e => ({ errore: e.message }));
         if (r && r.annullato) break;
         if (opz.leggi) await S.precompila(ids[i], { auto: true, prefisso: pre }).catch(() => {});
+        if (opz.testi) await S.scriviTesti(ids[i], { prefisso: pre }).catch(() => {});
         S.prenotati.delete(ids[i]);
         opz.dopo && opz.dopo(ids[i], i, ids.length);
       }

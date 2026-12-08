@@ -266,3 +266,8 @@ dialog.lb .x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:1
   #aiuto .lbl{display:none}
   #aiuto{padding-left:9px;padding-right:9px}
 }
+p.small svg{width:15px;height:15px;vertical-align:-3px}
+@media (max-width:420px){.ph .bar>span:first-child{display:none}.ph .bar{justify-content:flex-end}}
+.bad-t{color:var(--bad);font-weight:600}
+.note.warn .row{margin-left:auto}
+.note.warn{flex-wrap:wrap;align-items:center}

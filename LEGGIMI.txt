@@ -64,6 +64,21 @@ sfondo gia' fatto. Scrivi il costo d'acquisto nel nome (es. "maglione zara 5€"
 foto indossate in una cartella "indossate" o con il nome che inizia per "ind".
 Con Google Drive per desktop la cartella del Drive e' sul PC: sceglila da li'.
 Non serve dare permessi al tuo account Google. Non funziona dal telefono.
+Foto di etichette e dettagli: metti nel nome "etichetta", "cartellino",
+"dettaglio" o "difetto" (o una cartella con quel nome): restano originali, solo
+piu' luminose e nitide. I primi piani li riconosce anche da sola.
+
+
+3-ter) SFONDO E TESTI
+---------------------
+- Sfondo: bianco di serie. In Impostazioni > Sfondo e luce puoi scegliere parquet
+  grigio o una foto vera del tuo pavimento. Dopo il cambio, nelle bozze gia'
+  fatte premi "Rielabora tutte" nella scheda Foto.
+- Ogni foto ha un pulsante per lasciarla originale (etichetta) o scontornarla.
+- Testi: nella scheda Annuncio "Scrivi con Gemini" (gratis con la tua chiave)
+  scrive titolo e descrizione usando SOLO i dati della scheda, non le foto.
+  Titolo e descrizione si possono modificare li': si salvano da soli.
+  Rileggili sempre: dove mancano misure trovi [__ cm].
 
 
 4) DATI E SICUREZZA

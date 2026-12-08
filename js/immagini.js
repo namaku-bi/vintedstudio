@@ -212,6 +212,42 @@
     return { px: out, lineaPav: fy0 };
   }
 
+  /** sfondo bianco da studio: quasi bianco puro, appena più scuro verso il basso, con un filo di grana (niente strisce nel JPEG) */
+  function bianco(W, H, seed, tinta) {
+    const out = new Uint8ClampedArray(W * H * 4), r = rng(seed + 3), t = tinta || [252, 252, 251];
+    for (let y = 0; y < H; y++) {
+      const k = 1 - 0.014 * (y / Math.max(H - 1, 1));
+      const rr = t[0] * k, gg = t[1] * k, bb = t[2] * k;
+      for (let x = 0, i = y * W * 4; x < W; x++, i += 4) { const n = (r() - 0.5) * 1.2; out[i] = rr + n; out[i + 1] = gg + n; out[i + 2] = bb + n; out[i + 3] = 255; }
+    }
+    return out;
+  }
+  /** studio bianco per le foto indossate: parete bianca e pavimento appena più grigio, con passaggio morbido (niente spigolo) */
+  function studio(w, h, lineaPav, seed) {
+    const fy0 = Math.max(Math.round(h * 0.35), Math.min(Math.round(h * 0.97), lineaPav | 0));
+    const out = new Uint8ClampedArray(w * h * 4), r = rng(seed + 5), parete = 252, pav = 243, morb = Math.max(h * 0.06, 6);
+    for (let y = 0; y < h; y++) {
+      const t = Math.max(0, Math.min(1, (y - (fy0 - morb)) / (2 * morb))), s2 = t * t * (3 - 2 * t);
+      const base = parete + (pav - parete) * s2 - (y > fy0 ? 4 * ((y - fy0) / Math.max(h - fy0, 1)) : 0);
+      for (let x = 0, i = y * w * 4; x < w; x++, i += 4) { const lat = 1 - 0.012 * Math.abs(x / w - 0.5), n = (r() - 0.5) * 1.2, v = base * lat + n; out[i] = v; out[i + 1] = v; out[i + 2] = v - 0.6; out[i + 3] = 255; }
+    }
+    return { px: out, lineaPav: fy0 };
+  }
+
+  /** nitidezza delicata sulla luminosità (maschera di contrasto): rende leggibili etichette e dettagli senza cambiare i colori */
+  function nitidezza(px, W, H, quanto) {
+    const Y = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) Y[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    const sig = Math.max(0.8, Math.min(W, H) / 1600), r = Math.max(1, Math.round((Math.sqrt(4 * sig * sig + 1) - 1) / 2));
+    const B = Float32Array.from(Y), t = new Float32Array(W * H);
+    for (let k = 0; k < 3; k++) { boxH(B, t, W, H, r); boxV(t, B, W, H, r); }
+    const soglia = 1.5;
+    for (let i = 0; i < W * H; i++) {
+      const d = Y[i] - B[i];
+      if (d > soglia || d < -soglia) { const a = quanto * d, o = i * 4; px[o] += a; px[o + 1] += a; px[o + 2] += a; }
+    }
+  }
+
   /** genera uno sfondo a risoluzione ridotta e lo porta alla misura finale (le doghe restano nitide al livello di Vinted) */
   function sfondoGrande(W, H, generatore) {
     const s = Math.min(1, 1800 / Math.max(W, H)), w = Math.max(8, Math.round(W * s)), h = Math.max(8, Math.round(H * s));
@@ -386,41 +422,63 @@
     const ch = 700, cw = Math.round(W * ch / H), CF = tela(cw * 2 + 12, ch), XF = c2d(CF);
     XF.fillStyle = '#fff'; XF.fillRect(0, 0, cw * 2 + 12, ch); XF.drawImage(bitmap, 0, 0, cw, ch);
 
-    let alfa;
-    if (job.maschera) { alfa = ingrandisciMaschera(job.maschera.data, job.maschera.w, job.maschera.h, W, H); rep.scontorno = 'BiRefNet'; }
-    else { alfa = scontornoColore(px, W, H); rep.scontorno = 'ripiego'; }
-    alfa = pulisci(alfa, W, H);
-    const q = qualita(alfa, W, H);
-    Object.assign(rep, q);
-    const g_ = guadagno(px, alfa, W, H, cfg);
-    rep.guadagno = Math.round(g_ * 100) / 100;
+    const trattamento = job.trattamento || 'auto', tipoSfondo = cfg.sfondo || 'bianco';
+    // foto lasciata com'è (etichetta, cartellino, dettaglio): solo luce e nitidezza
+    const soloMigliora = motivo => {
+      const tutto = new Uint8Array(W * H).fill(255), gg = guadagno(px, tutto, W, H, cfg);
+      for (let i = 0; i < W * H; i++) { const o = i * 4; px[o] = l2s(S2L[px[o]] * gg); px[o + 1] = l2s(S2L[px[o + 1]] * gg); px[o + 2] = l2s(S2L[px[o + 2]] * gg); }
+      nitidezza(px, W, H, 0.45);
+      rep.guadagno = Math.round(gg * 100) / 100; rep.dettaglio = true; rep.sfondo_sostituito = false;
+      rep.avvisi.push(motivo);
+    };
+    let alfa = null, q = null, g_ = 1;
+    if (trattamento === 'originale') {
+      rep.scontorno = 'nessuno';
+      soloMigliora('Foto lasciata originale (etichetta o dettaglio): migliorate solo luce e nitidezza.');
+    } else {
+      if (job.maschera) { alfa = ingrandisciMaschera(job.maschera.data, job.maschera.w, job.maschera.h, W, H); rep.scontorno = 'BiRefNet'; }
+      else { alfa = scontornoColore(px, W, H); rep.scontorno = 'ripiego'; }
+      alfa = pulisci(alfa, W, H);
+      q = qualita(alfa, W, H);
+      Object.assign(rep, q);
+      const primoPiano = modo === 'oggetto' && (q.copertura > 0.80 || q.tocca_bordi.length >= 3);
+      const ripiegoIncerto = rep.scontorno === 'ripiego' && q.incertezza_bordi > 6;
+      if (trattamento === 'auto' && primoPiano) soloMigliora('Sembra un\'etichetta, un cartellino o un dettaglio da vicino: sfondo originale mantenuto, migliorate solo luce e nitidezza. Se invece è il capo intero, premi "Scontorna" sulla foto.');
+      else if (trattamento === 'auto' && ripiegoIncerto) soloMigliora('Scontorno di ripiego troppo incerto: per non rovinare la foto ho tenuto lo sfondo originale (solo luce e nitidezza). Con il modello di scontorno attivo il risultato è migliore.');
+      else { g_ = guadagno(px, alfa, W, H, cfg); rep.guadagno = Math.round(g_ * 100) / 100; }
+    }
 
-    if (q.copertura < 0.003) {
+    if (rep.dettaglio) {
+      // la foto resta quella originale migliorata
+    } else if (q.copertura < 0.003) {
       for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) px[i * 4 + c] = l2s(S2L[px[i * 4 + c]] * g_);
       rep.avvisi.push("Capo non trovato: sfondo NON sostituito, solo luce. Rifai la foto con più contrasto tra capo e superficie.");
     } else {
       const seed = +cfg.seed_pavimento || 7, baseRGB = cfg.colore_parquet || [201, 200, 197];
       let bg, ombra;
+      const sfBianco = tipoSfondo === 'bianco' || (tipoSfondo === 'foto' && !job.pavimento);
       if (modo === 'persona') {
         let basso = -1;
         for (let y = H - 1; y >= 0 && basso < 0; y--) for (let x = 0; x < W; x += 2) if (alfa[y * W + x] > 127) { basso = y; break; }
         if (basso < 0) basso = Math.round(H * 0.9);
         const lineaPav = Math.round(basso - H * (+cfg.distanza_parete || 0.10));
         let linea = lineaPav;
-        bg = sfondoGrande(W, H, (w, h, s) => { const st = stanza(w, h, lineaPav * s, seed, baseRGB); linea = Math.round(st.lineaPav / s); return st.px; });
+        bg = sfondoGrande(W, H, (w, h, s) => { const st = sfBianco ? studio(w, h, lineaPav * s, seed) : stanza(w, h, lineaPav * s, seed, baseRGB); linea = Math.round(st.lineaPav / s); return st.px; });
         const banda = Math.max(Math.round(H * 0.05), 4); let xmin = W, xmax = -1;
         for (let y = Math.max(basso - banda, 0); y <= basso; y++) for (let x = 0; x < W; x += 2) if (alfa[y * W + x] > 127) { if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
         const cx = (xmin + xmax) / 2, mezzo = Math.max((xmax - xmin) / 2, W * 0.04) * 1.25, ry = H * 0.018;
         ombra = (x, y) => { if (y < linea) return 0; const e = ((x - cx) / mezzo) ** 2 + ((y - basso) / ry) ** 2; return e < 8 ? Math.exp(-e * 1.6) * 0.45 : 0; };
         if (basso >= H - 2) rep.avvisi.push("Piedi tagliati: l'ombra a terra è approssimata. Inquadra la figura intera.");
       } else {
-        bg = job.pavimento ? sfondoDaFoto(job.pavimento, W, H, seed)
+        bg = job.pavimento && tipoSfondo === 'foto' ? sfondoDaFoto(job.pavimento, W, H, seed)
+          : sfBianco ? bianco(W, H, seed, cfg.colore_bianco)
           : sfondoGrande(W, H, (w, h) => parquet(w, h, seed, baseRGB, +cfg.doghe_lato_corto || 7));
         // ombra di contatto: senza, il capo sembra "galleggiare"
         const corto = Math.min(W, H), f = Math.max(1, Math.ceil(Math.max(W, H) / 800));
         const r = riduciAlfa(alfa, W, H, f), w = r.w, h = r.h;
         const s1 = sfoca(r.d, w, h, corto * 0.010 / f), s2 = sfoca(r.d, w, h, corto * 0.0025 / f);
-        const dy = Math.round(corto * 0.006 / f), dx = Math.round(corto * 0.003 / f), m = new Float32Array(w * h), k1 = +cfg.ombra_intensita || 0.30;
+        const dy = Math.round(corto * 0.006 / f), dx = Math.round(corto * 0.003 / f), m = new Float32Array(w * h);
+        const k1 = (+cfg.ombra_intensita || 0.30) * (sfBianco ? 0.75 : 1); // sul bianco l'ombra si nota di più
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
           const sy = Math.max(0, y - dy), sx = Math.max(0, x - dx);
           m[y * w + x] = Math.min(0.6, k1 * s1[sy * w + sx] + 0.18 * s2[y * w + x]);
@@ -452,7 +510,7 @@
         for (let x = 0; x < W; x++) {
           const i = y * W + x, o = i * 4, a = alfa[i] / 255;
           if (a >= 0.998) { px[o] = l2s(S2L[px[o]] * g_); px[o + 1] = l2s(S2L[px[o + 1]] * g_); px[o + 2] = l2s(S2L[px[o + 2]] * g_); continue; }
-          const sh = ombra(x, y), n = job.pavimento ? 0 : (grana() - 0.5) * 0.006, k = 1 - sh * (1 - a);
+          const sh = ombra(x, y), n = job.pavimento || sfBianco ? 0 : (grana() - 0.5) * 0.006, k = 1 - sh * (1 - a);
           const br = (S2L[bg[o]] + n) * k, bgg = (S2L[bg[o + 1]] + n) * k, bb = (S2L[bg[o + 2]] + n) * k;
           if (a <= 0.002) { px[o] = l2s(br); px[o + 1] = l2s(bgg); px[o + 2] = l2s(bb); continue; }
           if (!vr) { vr = vecchio.map(f => f(y)); ir = interno.map(f => f(y)); }
@@ -490,15 +548,15 @@
   }
 
   async function immagineStanza(w, h, cfg) {
-    const st = stanza(w, h, Math.round(h * 0.72), +cfg.seed_pavimento || 7, cfg.colore_parquet || [201, 200, 197]);
+    const st = (cfg.sfondo || 'bianco') === 'parquet' ? stanza(w, h, Math.round(h * 0.72), +cfg.seed_pavimento || 7, cfg.colore_parquet || [201, 200, 197]) : studio(w, h, Math.round(h * 0.72), +cfg.seed_pavimento || 7);
     const c = tela(w, h); c2d(c).putImageData(new ImageData(st.px, w, h), 0, 0);
     return inBlob(c, 'image/jpeg', 0.92);
   }
   async function immagineParquet(w, h, cfg) {
-    const p = parquet(w, h, +cfg.seed_pavimento || 7, cfg.colore_parquet || [201, 200, 197], +cfg.doghe_lato_corto || 7);
+    const p = (cfg.sfondo || 'bianco') === 'parquet' ? parquet(w, h, +cfg.seed_pavimento || 7, cfg.colore_parquet || [201, 200, 197], +cfg.doghe_lato_corto || 7) : bianco(w, h, +cfg.seed_pavimento || 7, cfg.colore_bianco);
     const c = tela(w, h); c2d(c).putImageData(new ImageData(p, w, h), 0, 0);
     return inBlob(c, 'image/jpeg', 0.9);
   }
 
-  g.VSImg = { processa, miniatura, immagineStanza, immagineParquet, _test: { parquet, stanza, scontornoColore, guadagno, sfoca } };
+  g.VSImg = { processa, miniatura, immagineStanza, immagineParquet, _test: { parquet, stanza, studio, bianco, nitidezza, scontornoColore, guadagno, sfoca } };
 })(self);

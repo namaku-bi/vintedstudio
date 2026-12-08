@@ -272,26 +272,68 @@
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
   VS.n = v => { const f = num(v); if (f === null) return String(v ?? ''); return Number.isInteger(f) ? String(f) : f.toFixed(1).replace('.', ','); };
 
-  VS.titolo = function (d) {
-    let t = [pulito(d.marca), pulito(d.tipo) || VS.cat(d.categoria)[0], pulito(d.modello), pulito(d.colore)].filter(Boolean).join(' ');
-    if (pulito(d.taglia)) t += ' tg ' + pulito(d.taglia);
-    const extra = pulito(d.dettaglio_titolo);
-    if (extra && t.length + extra.length + 3 <= 60) t += ' - ' + extra;
-    if (VS.normCond(d.condizione) === 'nuovo_con_cartellino' && t.length + 16 <= 60) t += ' con cartellino';
-    const out = [];
-    for (const w of t.split(' ')) if (!out.length || out[out.length - 1].toLowerCase() !== w.toLowerCase()) out.push(w);
-    return cap(out.join(' ')).slice(0, 60).replace(/[\s-]+$/, '');
+  // ------------------------------------------------------------------ testi dell'annuncio
+  // Titolo: [Brand] [Tipologia/modello] [Materiale o dettaglio] [Taglia] [Colore] [Condizione]: i primi termini pesano di più.
+  const FIBRE = ['cashmere', 'cachemire', 'lana merino', 'merino', 'mohair', 'alpaca', 'angora', 'lana', 'seta', 'lino', 'cotone', 'denim', 'velluto', 'pelle', 'camoscio', 'ecopelle', 'viscosa', 'raso', 'tulle', 'pizzo', 'jersey', 'poliestere', 'poliammide', 'nylon', 'acrilico', 'elastan'];
+  VS.fibra = function (mat) {
+    const m = String(mat || '').toLowerCase(); if (!m) return '';
+    let best = '', perc = -1;
+    for (const r of m.matchAll(/(\d{1,3})\s*%\s*([a-zà-ù ]+)/g)) { const p = +r[1], f = FIBRE.find(x => r[2].includes(x)); if (f && p > perc) { perc = p; best = f; } }
+    if (best) return best === 'cachemire' ? 'cashmere' : best;
+    return FIBRE.find(x => m.includes(x)) || '';
+  };
+  const COND_TITOLO = { nuovo_con_cartellino: 'nuovo con cartellino', nuovo_senza_cartellino: 'nuovo', ottime: 'ottime condizioni', buone: '', discrete: '' };
+  VS.titolo = function (d, max = 80) {
+    const tipo = pulito(d.tipo) || VS.cat(d.categoria)[0];
+    const fib = VS.fibra(d.materiale), dett = pulito(d.dettaglio_titolo);
+    const extra = fib && !tipo.toLowerCase().includes(fib) ? (fib === 'pelle' || fib === 'denim' ? 'in ' + fib : 'in ' + fib) : '';
+    // [testo, priorità] : si tolgono prima i termini con priorità più bassa
+    const pezzi = [[pulito(d.marca), 9], [tipo, 10], [pulito(d.modello), 6], [extra, 5], [dett && dett.length <= 25 ? dett : '', 3],
+      [pulito(d.taglia) ? 'tg ' + pulito(d.taglia) : '', 8], [pulito(d.colore), 7], [COND_TITOLO[VS.normCond(d.condizione)] || '', 2]].filter(p => p[0]);
+    const unisci = l => { const out = []; for (const w of l.map(p => p[0]).join(' ').split(/\s+/)) if (!out.length || out[out.length - 1].toLowerCase() !== w.toLowerCase()) out.push(w); return cap(out.join(' ')); };
+    let l = pezzi.slice(), t = unisci(l);
+    while (t.length > max && l.length > 2) { const min = l.reduce((m, p, i) => p[1] < l[m][1] ? i : m, 0); l.splice(min, 1); t = unisci(l); }
+    return t.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').slice(0, max).replace(/[\s-]+$/, '');
   };
 
-  VS.hashtag = function (d) {
-    const out = [];
-    for (const r of [d.marca, d.tipo, d.modello, d.stile, d.colore])
-      for (const w of pulito(r).split(/[,/]+/)) {
-        const h = w.toLowerCase().replace(/\s+/g, '').replace(/[^\p{L}\p{N}]/gu, '');
-        if (h.length > 2 && !out.includes('#' + h)) out.push('#' + h);
-      }
-    return out.slice(0, 5);
+  const STAGIONE = f => /lana|cashmere|merino|mohair|alpaca|angora|velluto|camoscio/.test(f) ? ['autunno', 'inverno'] : /lino/.test(f) ? ['primavera', 'estate'] : /seta|raso|viscosa/.test(f) ? ['primavera', 'estate'] : /cotone|denim|jersey/.test(f) ? ['mezza stagione'] : [];
+  VS.stagione = f => STAGIONE(f);
+  const ABBINA = {
+    top: 'Sta bene con jeans a vita alta o una gonna midi, e sotto una giacca per l\'ufficio.',
+    camicie: 'Si porta aperta su una canotta, infilata nei jeans o sotto un maglione girocollo.',
+    maglioni: 'Funziona con jeans dritti e sneakers per tutti i giorni, o con una gonna midi e stivali.',
+    giacche: 'Si abbina a jeans e maglieria semplice per tutti i giorni, o sopra un vestito.',
+    vestiti: 'Si porta con sneakers bianche di giorno o con sandali e una giacca corta la sera.',
+    gonne: 'Sta bene con una maglia infilata in vita e scarpe basse, o con stivali nei mesi freddi.',
+    pantaloni: 'Si abbinano a una camicia o a una maglia aderente, con scarpe basse o tacco.',
+    jeans: 'Si abbinano a camicie, maglioni o t-shirt semplici, con sneakers o stivaletti.',
+    shorts: 'Perfetti con una canotta o una camicia annodata e sandali bassi.',
+    tute: 'Si porta da sola con sneakers, o con una giacca corta sopra.',
+    sciarpe: 'Rifinisce un cappotto semplice e aggiunge colore a un outfit neutro.',
+    cappelli: 'Completa un outfit casual o sportivo.', fasce: 'Completa un outfit semplice e tiene in ordine i capelli.',
+    scarpe: 'Si abbinano facilmente a jeans e pantaloni dritti.', borse: 'Comoda per tutti i giorni e facile da abbinare.', altro: '',
   };
+  /** parole chiave pertinenti: solo dati veri del capo, mai altri brand */
+  VS.paroleChiave = function (d) {
+    const out = [], add = w => { w = pulito(w).toLowerCase(); if (w && w.length > 2 && !out.includes(w)) out.push(w); };
+    add(d.tipo); add(d.marca); add(d.modello);
+    add(VS.cat(d.categoria)[0].toLowerCase().split(/\s+e\s+|,/)[0]);
+    add(d.colore); add(VS.fibra(d.materiale));
+    String(d.stile || '').split(/[,/]+/).forEach(add);
+    STAGIONE(VS.fibra(d.materiale)).forEach(add);
+    add('donna');
+    if (pulito(d.taglia)) add('taglia ' + pulito(d.taglia));
+    return out.slice(0, 16);
+  };
+  VS.notaFoto = function (opz) {
+    const t = ['Le foto del capo sono reali: ho uniformato solo lo sfondo, etichette e dettagli sono foto originali.'];
+    const tipi = [opz.aiProva && 'indossate virtuali', opz.aiManichino && 'su manichino'].filter(Boolean);
+    if (opz.dichiaraAI && tipi.length) t.push(`Le immagini ${tipi.join(' e ')} sono generate con AI a scopo indicativo: fanno fede le foto reali e le misure.`);
+    return t.join(' ');
+  };
+  const PACCO = { top: 'Piccola', camicie: 'Piccola', sciarpe: 'Piccola', cappelli: 'Piccola', fasce: 'Piccola', gonne: 'Piccola', shorts: 'Piccola',
+    maglioni: 'Media', jeans: 'Media', pantaloni: 'Media', vestiti: 'Media', tute: 'Media', borse: 'Media', scarpe: 'Media', giacche: 'Grande', altro: '' };
+  VS.pacco = cat => PACCO[cat] || '';
 
   VS.campiMancanti = function (d) {
     const obbl = { marca: 'marca (o "senza marca")', taglia: 'taglia', colore: 'colore', materiale: 'materiale' };
@@ -300,42 +342,68 @@
     return m;
   };
 
+  /** descrizione automatica (senza AI): piramide rovesciata, solo dati veri */
   VS.descrizione = function (d, vest, profilo, opz) {
-    const cat = d.categoria || 'altro', righe = [];
-    const intro = [cap(pulito(d.tipo) || VS.cat(cat)[0]), pulito(d.marca), pulito(d.modello)].filter(Boolean).join(' ');
-    righe.push(`${intro}${pulito(d.colore) ? ', colore ' + pulito(d.colore) : ''}, taglia ${pulito(d.taglia) || DA}.`);
-    const cond = VS.normCond(d.condizione), difetti = String(d.difetti || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean);
-    righe.push('', `Stato: ${VS.CONDIZIONI[cond]}.`);
-    if (difetti.length) { righe.push('Difetti (visibili nelle foto):'); difetti.forEach(x => righe.push('- ' + x)); }
-    else if (cond === 'buone' || cond === 'discrete') righe.push(`- ${DA}: descrivi i segni d'uso.`);
-    else righe.push('Nessun difetto visibile.');
-    righe.push('', pulito(d.materiale) ? `Materiale: ${pulito(d.materiale)} (da etichetta).` : `Materiale: ${DA} (leggilo sull'etichetta).`);
+    const cat = d.categoria || 'altro', righe = [], fib = VS.fibra(d.materiale);
+    const tipo = pulito(d.tipo) || VS.cat(cat)[0];
+    const chi = [cap(tipo), pulito(d.marca), pulito(d.modello)].filter(Boolean).join(' ');
+    let apertura = `${chi}${fib ? ' in ' + fib : ''}${pulito(d.colore) ? ', colore ' + pulito(d.colore) : ''}, taglia ${pulito(d.taglia) || DA}.`;
+    if (vest && vest.it.length) apertura += ` Veste ${vest.it.join(', ')}.`;
+    if (profilo.altezza_cm) apertura += opz.indossateReali ? ` Nelle foto indossate sono io: ${VS.n(profilo.altezza_cm)} cm, porto la ${profilo.taglia || ''}.` : ` Per riferimento: sono alta ${VS.n(profilo.altezza_cm)} cm e porto la ${profilo.taglia || ''}.`;
+    righe.push(apertura, '');
+    righe.push('Dettagli:');
+    if (pulito(d.marca)) righe.push(`- Brand: ${pulito(d.marca)}`);
+    righe.push(`- Taglia: ${pulito(d.taglia) || DA}${vest && vest.it.length ? ' (vestibilità stimata dalle misure)' : ''}`);
+    righe.push(`- Composizione: ${pulito(d.materiale) || DA}`);
+    if (pulito(d.colore)) righe.push(`- Colore: ${pulito(d.colore)}`);
     const req = VS.cat(cat)[2];
     if (req.length) {
-      righe.push('', 'Misure (capo steso):');
-      for (const k of req) {
-        const v = (d.misure || {})[k], nome = VS.MISURE[k].split(',')[0];
-        righe.push(pulito(v) ? `- ${nome}: ${k === 'taglia_eu' ? v : VS.n(v) + ' cm'}` : `- ${nome}: ${DA}`);
-      }
+      const mis = req.map(k => { const v = (d.misure || {})[k], nome = VS.MISURE[k].split(',')[0].toLowerCase(); return `${nome} ${pulito(v) ? (k === 'taglia_eu' ? v : VS.n(v) + ' cm') : '[__ cm]'}`; });
+      righe.push(`- Misure in piano: ${mis.join(', ')}`);
     }
-    if (vest && vest.it.length) righe.push('', 'Vestibilità (stimata dalle misure): ' + vest.it.join(', ') + '.');
-    if (profilo.altezza_cm) {
-      const h = VS.n(profilo.altezza_cm), tg = profilo.taglia || '';
-      righe.push(opz.indossateReali ? `Nelle foto indossate sono io: ${h} cm, porto la ${tg}.` : `Per riferimento: sono alta ${h} cm e porto la ${tg}.`);
-    }
+    if (pulito(d.dettaglio_titolo)) righe.push(`- Particolare: ${pulito(d.dettaglio_titolo)}`);
+    const cond = VS.normCond(d.condizione), difetti = String(d.difetti || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean);
+    righe.push('', `Stato: ${VS.CONDIZIONI[cond].toLowerCase()}.` + (difetti.length ? ' Segni da sapere, tutti visibili nelle foto:' : (cond === 'buone' || cond === 'discrete' ? ` ${DA}: descrivi i segni d'uso.` : ' Nessun difetto visibile.')));
+    difetti.forEach(x => righe.push('- ' + x));
+    const st = STAGIONE(fib), ab = ABBINA[cat] || '';
+    if (ab || st.length || pulito(d.stile)) righe.push('', [ab, st.length ? `Ideale in ${st.join(' e ')}.` : '', pulito(d.stile) ? `Stile ${pulito(d.stile)}.` : ''].filter(Boolean).join(' '));
     if (pulito(d.note)) righe.push('', pulito(d.note));
-    const nota = ["le foto dell'articolo sono reali, è stato uniformato solo lo sfondo."];
-    const tipi = [opz.aiProva && 'indossate virtuali', opz.aiManichino && 'su manichino'].filter(Boolean);
-    if (opz.dichiaraAI && tipi.length) nota.push(`Le immagini ${tipi.join(' e ')} sono generate con AI a scopo indicativo: fanno fede le foto reali e le misure.`);
-    righe.push('', 'Nota sulle foto: ' + nota.join(' '));
-    const tags = VS.hashtag(d);
-    if (tags.length) righe.push('', tags.join(' '));
+    righe.push('', 'Spedisco con cura, piegato e protetto. Valuto proposte ragionevoli e acquisti di più articoli insieme.');
+    righe.push('', 'Nota sulle foto: ' + VS.notaFoto(opz));
+    const pk = VS.paroleChiave(d);
+    if (pk.length) righe.push('', 'Parole chiave: ' + pk.join(', '));
     return righe.join('\n').trim();
   };
 
   VS.annuncio = function (d, vest, profilo, opz) {
     const desc = VS.descrizione(d, vest, profilo, opz), manc = VS.campiMancanti(d);
-    return { titolo: VS.titolo(d), descrizione: desc, categoria_vinted: VS.cat(d.categoria)[3], campi_mancanti: manc, pronto: !desc.includes(DA) && !manc.length };
+    return { titolo: VS.titolo(d), descrizione: desc, categoria_vinted: VS.cat(d.categoria)[3], pacco: VS.pacco(d.categoria), campi_mancanti: manc, pronto: !desc.includes(DA) && !desc.includes('[__') && !manc.length };
+  };
+
+  // controlli su qualsiasi testo (automatico, Gemini o scritto a mano)
+  const FRASI_FATTE = ['must-have', 'must have', 'imperdibile', 'eleganza senza tempo', 'senza tempo', 'capo versatile', 'non lasciartelo scappare', 'non fartelo scappare', 'perfetto per ogni occasione', 'per ogni occasione', 'pezzo unico', 'affarone', 'bellissim', 'stupend', 'meraviglios', 'favolos', 'mozzafiato', 'iconico', 'da non perdere'];
+  const BRAND_NOTI = ['zara', 'h&m', 'shein', 'nike', 'adidas', "levi's", 'levis', 'mango', 'bershka', 'stradivarius', 'pull&bear', 'pull and bear', 'gucci', 'prada', 'chanel', 'louis vuitton', 'dior', 'primark', 'uniqlo', 'benetton', 'calzedonia', 'intimissimi', 'tezenis', 'guess', 'liu jo', 'pinko', 'max mara', 'massimo dutti', 'cos', 'arket', '& other stories', 'tommy hilfiger', 'ralph lauren', 'lacoste', 'calvin klein', 'michael kors', 'converse', 'vans', 'new balance', 'puma', 'the north face', 'patagonia', 'carhartt', 'diesel', 'armani', 'versace', 'fendi', 'balenciaga', 'burberry', 'moncler', 'twinset', 'motivi', 'oviesse', 'ovs', 'terranova', 'subdued', 'brandy melville', 'urban outfitters', 'asos', 'only', 'vero moda', 'sisley', 'kiko'];
+  VS.controllaTesto = function (titolo, desc, d, profilo) {
+    const avvisi = [], t = String(titolo || ''), x = String(desc || ''), tutto = (t + '\n' + x).toLowerCase();
+    if (t.length > 80) avvisi.push(`Titolo lungo (${t.length} caratteri): meglio stare entro 80.`);
+    if (/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(t)) avvisi.push('Il titolo contiene emoji: meglio toglierle.');
+    if (x.length > 2000) avvisi.push(`Descrizione di ${x.length} caratteri: supera i 2.000.`);
+    if (/\[__|\[DA COMPLETARE\]/.test(x)) avvisi.push('Ci sono segnaposto da completare ([__ cm] o [DA COMPLETARE]): compila le misure o i dati mancanti.');
+    const ff = FRASI_FATTE.filter(f => tutto.includes(f)); if (ff.length) avvisi.push('Frasi fatte da evitare: ' + ff.join(', ') + '.');
+    const marca = pulito(d.marca).toLowerCase();
+    const altri = BRAND_NOTI.filter(b => b !== marca && !marca.includes(b) && new RegExp('(^|[^a-zà-ù])' + b.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[^a-zà-ù])', 'i').test(tutto));
+    if (altri.length) avvisi.push('Nomina brand diversi da quello del capo (' + altri.join(', ') + '): Vinted rimuove gli annunci con brand non pertinenti, toglili.');
+    const pr = profilo || {}, misure = Object.values(d.misure || {}).concat([pr.altezza_cm, pr.busto_cm, pr.vita_cm, pr.fianchi_cm]).map(v => VS.num(v)).filter(v => v);
+    const cm = [...x.matchAll(/(\d+(?:[.,]\d+)?)\s*cm/gi)].map(m => VS.num(m[1])).filter(v => v && !misure.includes(v));
+    if (cm.length) avvisi.push('Misure non presenti nei dati del capo: ' + [...new Set(cm)].map(v => VS.n(v) + ' cm').join(', ') + '. Controlla che siano vere.');
+    return avvisi;
+  };
+  /** impronta dei dati da cui nasce il testo: se cambia, il testo scritto prima va ricontrollato */
+  VS.firmaTesto = function (d, opz) {
+    const k = ['categoria', 'tipo', 'marca', 'modello', 'taglia', 'colore', 'materiale', 'condizione', 'difetti', 'stile', 'dettaglio_titolo', 'note'];
+    const str = JSON.stringify([k.map(x => pulito(d[x])), d.misure || {}, opz ? !!opz.indossateReali : false]);
+    let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
   };
 
   // ------------------------------------------------------------------ KPI

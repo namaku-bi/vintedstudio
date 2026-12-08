@@ -67,7 +67,7 @@
       <div><b>${titolo}</b><p class="small muted" style="margin:2px 0 0">${testo} ${ok ? '' : `<a href="${link}">${lab}</a>`}</p></div></div>`;
     main.innerHTML = `
     <div class="spread" style="margin-bottom:18px">
-      <div><h1>I tuoi articoli</h1><p class="muted" style="margin:0">Foto su parquet, prezzo e testo pronti. Tu pubblichi su Vinted, l'app prepara tutto.</p></div>
+      <div><h1>I tuoi articoli</h1><p class="muted" style="margin:0">Foto su sfondo bianco, prezzo e testo pronti. Tu pubblichi su Vinted, l'app prepara tutto.</p></div>
       <div class="row">${V.puoCartelle() ? `<a class="btn sec" href="#/importa" data-tour="importa">${icon('upload')} Importa cartella</a>` : ''}<a class="btn" href="#/nuovo" data-tour="nuovo">${icon('plus')} Nuovo articolo</a></div>
     </div>
     ${st.pronto ? '' : `<div class="card" data-tour="primi-passi"><h2>Per iniziare</h2><div class="grid g3">
@@ -121,7 +121,7 @@
     return { chiave: 'home', tour: [
       { title: 'Benvenuta in Vinted Studio', text: 'In un minuto ti mostro come funziona. Puoi riaprire il tutorial quando vuoi dal pulsante <b>Tutorial</b> in alto.' },
       { sel: '[data-tour=primi-passi]', title: 'Primi passi', text: 'Tre cose da preparare una volta sola: modello di scontorno, collegamento a Gemini e il tuo profilo. Il riquadro sparisce quando è tutto pronto.' },
-      { sel: '[data-tour=nuovo]', title: 'Crea un articolo', text: "Scegli le foto del capo: l'app mette lo sfondo parquet, prepara il testo e calcola il prezzo." },
+      { sel: '[data-tour=nuovo]', title: 'Crea un articolo', text: "Scegli le foto del capo: l'app mette lo sfondo bianco, prepara il testo e calcola il prezzo." },
       { sel: '[data-tour=importa]', title: 'Tante foto insieme', text: 'Dal PC puoi importare una cartella intera (anche quella di Google Drive): ogni sottocartella diventa una bozza.' },
       { sel: '[data-tour=lista]', title: 'I tuoi articoli', text: 'Ogni scheda mostra copertina, stato e il prossimo passo, per esempio quando abbassare il prezzo.' },
       { sel: '[data-tour=dac7]', title: 'Soglie fiscali', text: 'Il contatore DAC7 ti avvisa quando ti avvicini a 30 vendite o 2.000 € nell\'anno.' },
@@ -138,10 +138,10 @@
     <h1>Nuovo articolo</h1><p class="muted">Bastano le foto: sfondo, testo e prezzo si preparano qui. I dettagli li completi dopo.</p>
     ${V.puoCartelle() ? `<div class="note info"><span style="flex:1">Hai tanti articoli già divisi in cartelle (anche su Google Drive)? Importali tutti insieme: diventano bozze.</span><a class="btn sec sm" href="#/importa">${icon('upload')} Importa cartella</a></div>` : ''}
     <div class="card" data-tour="foto-capo"><h2>1 · Foto del capo</h2>
-      <p class="small muted">Tutte le foto, comprese etichette e difetti: a ognuna verrà messo lo sfondo parquet. Meglio luce del giorno, capo steso e intero, una foto per ogni difetto.</p>
+      <p class="small muted">Tutte le foto, comprese etichette e difetti: il capo riceve lo sfondo bianco, etichette e primi piani restano originali (solo più luminosi e nitidi). Meglio luce del giorno, capo steso e intero, una foto per ogni difetto.</p>
       <div id="dz-capo"></div></div>
     <div class="card" data-tour="foto-indossate"><h2>2 · Foto indossate vere <span class="muted small">(facoltative)</span></h2>
-      <p class="small muted">Se ti sei fotografata con il capo, la stanza dietro diventa parete chiara e parquet. Il tuo corpo non viene toccato.</p>
+      <p class="small muted">Se ti sei fotografata con il capo, la stanza dietro diventa uno sfondo chiaro da studio. Il tuo corpo non viene toccato.</p>
       <div id="dz-ind"></div></div>
     <div class="card" data-tour="base"><h2>3 · Due dati veloci</h2>
       <div class="grid g4">
@@ -172,7 +172,7 @@
       } catch (e) { V.errore(e); btn.disabled = false; btn.innerHTML = icon('check') + ' Crea articolo e prepara le foto'; }
     };
     return { chiave: 'nuovo', tour: [
-      { sel: '[data-tour=foto-capo]', title: 'Le foto del capo', text: 'Trascina o scegli tutte le foto. Dal telefono puoi anche scattarle al momento. Ognuna avrà lo sfondo parquet, nessuna esclusa.' },
+      { sel: '[data-tour=foto-capo]', title: 'Le foto del capo', text: 'Trascina o scegli tutte le foto. Dal telefono puoi anche scattarle al momento. Il capo avrà lo sfondo bianco; etichette e dettagli da vicino restano originali.' },
       { sel: '[data-tour=foto-indossate]', title: 'Indossate vere', text: 'Facoltative: se ci sono, cambio solo la stanza dietro di te, non te.' },
       { sel: '[data-tour=base]', title: 'Due dati', text: 'Categoria e condizioni servono a prezzo e misure. Il costo d\'acquisto serve per il margine minimo nel reselling.' },
       { sel: '#crea', title: 'Via!', text: 'Le foto vengono elaborate qui nel browser: non escono dal dispositivo (tranne quelle che mandi tu a Gemini).' },
@@ -187,7 +187,7 @@
     if (!V.vivo(t)) return {};
     main.innerHTML = `
     <h1>Importa una cartella</h1>
-    <p class="muted">Ogni sottocartella diventa una <b>bozza</b>: sfondo parquet su tutte le foto${cfg.gemini_api_key ? ' e campi letti dalle etichette' : ''}. Tutto resta su questo computer.</p>
+    <p class="muted">Ogni sottocartella diventa una <b>bozza</b>: sfondo bianco sulle foto del capo${cfg.gemini_api_key ? ' e campi letti dalle etichette' : ''}. Tutto resta su questo computer.</p>
     <div class="grid g2">
       <div class="card" data-tour="imp-come"><h2>Come preparare le cartelle</h2>
         <pre class="out" style="font-size:13px">Vinted/
@@ -202,6 +202,7 @@
         <ul class="check-list small">
           <li>Una sottocartella per articolo. Il nome è il tuo promemoria; il <b>costo d'acquisto</b> scritto nel nome (5€, 3,50 euro, € 12) va nella bozza.</li>
           <li>Foto indossate: in una cartella <code>indossate</code> oppure con il nome che inizia per <code>ind</code>.</li>
+          <li>Etichette e dettagli restano originali se il nome contiene <code>etichetta</code>, <code>cartellino</code>, <code>dettaglio</code> o <code>difetto</code> (anche come cartella); gli altri primi piani li riconosco da sola.</li>
           <li>Dalla parola nel nome capisco la categoria (maglione, gonna, jeans…): puoi cambiarla qui sotto.</li>
           <li>Le cartelle già importate le riconosco e non le rifaccio.</li></ul></div>
       <div class="card" data-tour="imp-drive"><h2>Con Google Drive</h2>
@@ -230,12 +231,13 @@
         ${gruppi.map((g, i) => { const gia = fatte[g.chiave]; return `<tr>
           <td><input type="checkbox" data-g="${i}" ${gia ? '' : 'checked'} aria-label="importa ${esc(g.nome)}"></td>
           <td><b>${esc(g.titolo)}</b>${g.nome === radice ? '<div class="small muted">foto sciolte nella cartella scelta</div>' : ''}</td>
-          <td class="right nowrap">${g.capo.length}${g.indossate.length ? ` + ${g.indossate.length} indossate` : ''}</td>
+          <td class="right nowrap">${g.capo.length}${g.indossate.length ? ` + ${g.indossate.length} indossate` : ''}${g.originali ? `<div class="small muted">${g.originali} etichett${g.originali === 1 ? 'a' : 'e'}/dettagli originali</div>` : ''}</td>
           <td class="right nowrap">${g.costo !== null ? VS.eur(g.costo) : '<span class="muted">–</span>'}</td>
           <td><select data-cat="${i}" aria-label="categoria">${V.opzioni(VS.CATEGORIE, g.categoria)}</select></td>
           <td class="small">${gia ? `<span class="chip warn">già importata il ${esc(gia.data)}</span>` : '<span class="chip ok">nuova</span>'}</td></tr>`; }).join('')}
         </table></div>
         <label class="check" style="margin-top:12px"><input type="checkbox" id="imp-ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> Fai leggere foto ed etichette a Gemini e compila i campi vuoti ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; i campi compilati restano "da controllare"</span>' : '<span class="small muted">· collega Gemini in Collegamenti</span>'}</label>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="imp-testi" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> Fai scrivere a Gemini anche titolo e descrizione ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; li rileggi prima di pubblicare</span>' : ''}</label>
         <div class="row" style="margin-top:12px"><button class="btn" type="button" id="imp-crea">${icon('check')} Crea le bozze</button><span class="small muted" id="imp-n"></span></div>
       </div>`;
       const conta = () => { const n = $$('[data-g]', box).filter(c => c.checked).length; $('#imp-n').textContent = n ? `${n} ${n === 1 ? 'bozza' : 'bozze'}` : 'nessuna cartella selezionata'; $('#imp-crea').disabled = !n; };
@@ -248,6 +250,7 @@
         try {
           const r = await S.importaGruppi(scelti, {
             leggi: $('#imp-ai') && $('#imp-ai').checked,
+            testi: $('#imp-testi') && $('#imp-testi').checked,
             dopo: () => { if (location.hash === '#/' || location.hash === '') V.ricarica(); },
             fine: ids => UI.toast(`Bozze pronte: ${ids.length}. Controlla foto e campi, poi aggiungi il prezzo.`),
           });
@@ -420,12 +423,14 @@
 
     <div class="card" data-tour="sfondo"><h2>Sfondo e luce</h2>
       <div class="grid g2">
-        <div><img id="s_prev" alt="anteprima parquet" style="width:100%;border-radius:12px;border:1px solid var(--line);aspect-ratio:3/2;object-fit:cover;background:var(--surface2)">
-          <div class="row" style="margin-top:8px"><button class="btn sec sm" type="button" id="s_seed">${icon('refresh')} Altra venatura</button>
+        <div><img id="s_prev" alt="anteprima dello sfondo" style="width:100%;border-radius:12px;border:1px solid var(--line);aspect-ratio:3/2;object-fit:cover;background:var(--surface2)">
+          <div class="row ${cfg.sfondo === 'parquet' ? '' : 'hidden'}" id="s_seed_box" style="margin-top:8px"><button class="btn sec sm" type="button" id="s_seed">${icon('refresh')} Altra venatura</button>
           <span class="small muted">Stessa venatura su tutte le foto, per un profilo omogeneo.</span></div></div>
         <div>
-          <label class="check"><input type="checkbox" id="s_pav" ${cfg.usa_pavimento_foto ? 'checked' : ''} ${pav ? '' : 'disabled'}> Usa una foto vera del tuo pavimento invece del parquet generato</label>
-          <div style="margin:6px 0 12px">${V.fileBtn('s_pav_up', pav ? 'Cambia foto del pavimento' : 'Scegli foto del pavimento', { multipla: false, vuoto: pav ? 'foto salvata' : 'nessuna foto' })}</div>
+          <label class="lab">Sfondo delle foto</label>
+          <div class="seg" id="s_tipo" role="radiogroup">${[['bianco', 'Bianco'], ['parquet', 'Parquet grigio'], ['foto', 'Il tuo pavimento']].map(([k, l]) => `<button type="button" data-sf="${k}" class="${cfg.sfondo === k ? 'on' : ''}" role="radio" aria-checked="${cfg.sfondo === k}">${l}</button>`).join('')}</div>
+          <p class="small muted" style="margin:6px 0 10px">Etichette, cartellini e dettagli da vicino restano sempre con lo sfondo originale (solo luce e nitidezza).</p>
+          <div id="s_pav_box" class="${cfg.sfondo === 'foto' ? '' : 'hidden'}" style="margin:0 0 12px">${V.fileBtn('s_pav_up', pav ? 'Cambia foto del pavimento' : 'Scegli foto del pavimento', { multipla: false, vuoto: pav ? 'foto salvata' : 'nessuna foto' })}</div>
           <label class="check"><input type="checkbox" id="s_auto" ${cfg.luminosita_auto ? 'checked' : ''}> Luminosità automatica (consigliata)</label>
           <label class="lab" for="s_ev" style="margin-top:10px">Correzione manuale: <b id="s_ev_v">${(+cfg.ev_manuale).toFixed(1).replace('.', ',')}</b> stop</label>
           <input type="range" id="s_ev" min="-1" max="1" step="0.1" value="${cfg.ev_manuale}" style="width:100%">
@@ -475,7 +480,12 @@
     // anteprime
     V.fileInfo(main);
     $$('[data-rif]').forEach(im => { im.src = UI.url(rif[im.dataset.rif]); });
-    const prev = async () => { try { const b = await S.anteprimaParquet(await S.cfg()); if (V.vivo(t)) $('#s_prev').src = UI.url(b); } catch (e) { console.warn(e); } };
+    const prev = async () => {
+      try {
+        const c = await S.cfg(), b = c.sfondo === 'foto' ? await S.pavimento() : await S.anteprimaParquet(c);
+        if (V.vivo(t) && b) $('#s_prev').src = UI.url(b);
+      } catch (e) { console.warn(e); }
+    };
     prev();
     const salva = async (m, msg) => { const c = await S.cfg(); m(c); await S.salvaCfg(c); UI.toast(msg || 'Salvato.'); };
     const n = (id, d) => { const v = V.leggiNum(id); return v === null ? d : v; };
@@ -487,8 +497,16 @@
     $$('[data-del]').forEach(b => b.onclick = async () => { await S.togliRif(b.dataset.del); V.ricarica(); });
     $('#s_seed').onclick = async () => { await salva(c => { c.seed_pavimento = 1 + Math.floor(Math.random() * 99999); }, 'Nuova venatura.'); prev(); };
     $('#s_ev').oninput = e => { $('#s_ev_v').textContent = (+e.target.value).toFixed(1).replace('.', ','); };
-    $('#s_pav_up').onchange = async e => { if (!e.target.files[0]) return; try { await S.salvaPavimento(e.target.files[0]); await salva(c => { c.usa_pavimento_foto = true; }, 'Foto del pavimento salvata e attivata.'); V.ricarica(); } catch (er) { V.errore(er); } };
-    $('#s_salva').onclick = () => salva(c => { c.usa_pavimento_foto = $('#s_pav').checked; c.luminosita_auto = $('#s_auto').checked; c.ev_manuale = +$('#s_ev').value; c.guadagno_max = Math.min(3, Math.max(1, n('s_max', 1.6))); c.ombra_intensita = Math.min(0.6, Math.max(0, n('s_ombra', 0.3))); });
+    $('#s_pav_up').onchange = async e => { if (!e.target.files[0]) return; try { await S.salvaPavimento(e.target.files[0]); await salva(c => { c.sfondo = 'foto'; }, 'Foto del pavimento salvata e attivata.'); V.ricarica(); } catch (er) { V.errore(er); } };
+    $$('[data-sf]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.sf;
+      if (k === 'foto' && !pav) { $('#s_pav_box').classList.remove('hidden'); UI.toast('Scegli prima una foto del tuo pavimento.', 'warn'); return; }
+      await salva(c => { c.sfondo = k; }, k === 'bianco' ? 'Sfondo bianco attivo.' : k === 'parquet' ? 'Sfondo parquet attivo.' : 'Foto del pavimento attiva.');
+      $$('[data-sf]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+      $('#s_seed_box').classList.toggle('hidden', k !== 'parquet'); $('#s_pav_box').classList.toggle('hidden', k !== 'foto');
+      prev();
+    });
+    $('#s_salva').onclick = () => salva(c => { c.luminosita_auto = $('#s_auto').checked; c.ev_manuale = +$('#s_ev').value; c.guadagno_max = Math.min(3, Math.max(1, n('s_max', 1.6))); c.ombra_intensita = Math.min(0.6, Math.max(0, n('s_ombra', 0.3))); });
     $('#k_salva').onclick = () => salva(c => { c.k_richiesto_incassato = n('k_k', 0.88); c.cuscinetto_offerte = n('k_cusc', 0.08); c.margine_minimo = n('k_marg', 0.3); c.comparabili_minimi = Math.max(1, Math.round(n('k_min', 4))); c.giorni_annuncio_vecchio = Math.round(n('k_vecchio', 30)); c.fee_fisso = n('f_fisso', 0.7); c.fee_pct = n('f_pct', 0.05); c.fee_soglia = n('f_soglia', 500); c.fee_pct_oltre = n('f_oltre', 0.02); }, 'Salvato: i prezzi si aggiornano quando ricalcoli un articolo.');
     $('#a_salva').onclick = () => salva(c => { c.dichiara_ai = $('#a_dich').checked; c.consenti_viste_senza_riferimento = $('#a_senza').checked; c.max_foto_capo_ai = Math.min(10, Math.max(1, Math.round(n('a_max', 6)))); c.soglia_valore_ai = n('a_soglia', 25); c.manichino_misure = { busto: n('a_busto', 96), vita: n('a_vita', 74), fianchi: n('a_fianchi', 104) }; });
     if ($('#d_pers')) $('#d_pers').onclick = async () => { const ok = await DB.chiediPersistenza(); UI.toast(ok ? 'Archivio protetto.' : 'Il browser non ha concesso la protezione: aggiungi l\'app alla schermata Home e fai backup regolari.', ok ? 'ok' : 'warn'); V.ricarica(); };
@@ -524,12 +542,18 @@
   // ================================================================== GUIDA
   V.guida = async function (main) {
     const sez = [
-      ['Come funziona, in breve', `<ol class="check-list"><li><b>Nuovo articolo</b>: scegli le foto del capo. Ognuna riceve lo sfondo parquet; il capo resta quello vero.</li>
+      ['Come funziona, in breve', `<ol class="check-list"><li><b>Nuovo articolo</b>: scegli le foto del capo. Ognuna riceve lo sfondo bianco (o quello scelto in Impostazioni); il capo resta quello vero. Etichette e dettagli restano originali.</li>
         <li><b>Dati</b>: completa marca, taglia, materiale, difetti e misure (Gemini può proporli leggendo le etichette).</li>
         <li><b>Prezzo</b>: inserisci 8-15 articoli simili in vendita su Vinted, o carica gli screenshot della ricerca.</li>
-        <li><b>Annuncio</b>: titolo e descrizione pronti da copiare.</li>
+        <li><b>Annuncio</b>: titolo e descrizione pronti da copiare. Con Gemini collegato puoi farli scrivere in modo più coinvolgente (gratis) e modificarli a mano.</li>
         <li><b>Immagini AI</b> (facoltative): prova virtuale su di te e manichino, da approvare.</li>
         <li><b>Pubblica e vendi</b>: salvi le foto in ordine, copi i testi e pubblichi dall'app Vinted. Poi registri offerte e vendita.</li></ol>`],
+      ['Testi che vendono', `<ul class="check-list">
+        <li><b>Titolo</b>: brand, tipo di capo, materiale o dettaglio, taglia, colore, condizione. Le prime parole contano di più. Niente emoji, massimo 80 caratteri.</li>
+        <li><b>Descrizione</b>: in alto cosa è e come veste, poi scheda con misure in piano, condizioni oneste, abbinamenti e stagione, spedizione, e in fondo una riga di parole chiave. L'app resta entro 2.000 caratteri; se Vinted dovesse tagliare il testo, accorcia le parole chiave.</li>
+        <li><b>Parole chiave</b>: solo termini che descrivono davvero il capo e solo il suo brand. Nominare altri brand fa rimuovere l'annuncio.</li>
+        <li>Niente frasi fatte ("imperdibile", "eleganza senza tempo", "bellissimo"): l'app le segnala in giallo.</li>
+        <li>Se mancano misure trovi <code>[__ cm]</code>: misura il capo in piano e scrivi il numero, oppure completa la scheda Dati.</li></ul>`],
       ['Usarla sul telefono', `<p>Apri l'indirizzo del tuo sito (quello di Netlify) nel browser del telefono, poi:</p>
         <ul class="check-list"><li><b>iPhone (Safari)</b>: tasto Condividi › "Aggiungi alla schermata Home".</li><li><b>Android (Chrome)</b>: menu ⋮ › "Installa app" o "Aggiungi a schermata Home".</li></ul>
         <p>Così si apre come un'app e il browser protegge meglio i dati. Ogni dispositivo ha il suo archivio: per spostare gli articoli usa Impostazioni › Backup (esporta su un dispositivo, ripristina sull'altro).</p>
@@ -546,7 +570,8 @@
         <p class="small muted">I tuoi articoli non finiscono su Netlify: il sito contiene solo il programma. I dati restano nel browser di ogni dispositivo.</p>`],
       ['Foto che vendono (e niente contestazioni)', `<ul class="check-list"><li>Luce del giorno, niente flash; capo steso, intero e senza pieghe.</li><li>Copertina: capo intero, dritto, centrato.</li>
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
-        <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li></ul>`],
+        <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
+        <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li></ul>`],
       ['Prezzo: come leggerlo', `<p><b>Pubblica a</b> include un piccolo margine per le offerte. <b>Obiettivo</b> è quanto vuoi incassare; <b>minimo</b> è sotto cui non scendere. Il piano ribassi ti dice quando abbassare.</p>
         <p class="small muted">Gli annunci in vendita costano più dei prezzi a cui si vende davvero: per questo si applica una correzione (×0,88 all'inizio), che dopo 10 vendite registrate si calibra sui tuoi dati.</p>`],
       ['Importare una cartella (anche da Google Drive)', `<p>Dal computer: <b>Articoli › Importa cartella</b>. Ogni sottocartella diventa una bozza, con lo sfondo già fatto. Scrivi il costo d'acquisto nel nome della cartella (per esempio <code>maglione zara 5€</code>); metti le foto indossate in una cartella <code>indossate</code> o chiamale <code>ind…</code>.</p>

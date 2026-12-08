@@ -74,7 +74,7 @@
 
     return { chiave: 'articolo', tour: [
       { sel: '[data-tour=passi]', title: "Le tappe dell'articolo", text: 'Sei schede in ordine. Il segno ✓ indica quelle complete: segui i numeri e non ti perdi nulla.' },
-      { tab: 'foto', sel: '[data-tour=galleria]', title: '1 · Foto', text: 'Le foto con lo sfondo parquet, numerate nell\'ordine per Vinted. La stella sceglie la copertina; tocca una foto per vederla grande.' },
+      { tab: 'foto', sel: '[data-tour=galleria]', title: '1 · Foto', text: 'Le foto con lo sfondo nuovo (etichette e dettagli restano originali), numerate nell\'ordine per Vinted. La stella sceglie la copertina; tocca una foto per vederla grande.' },
       { tab: 'foto', sel: '[data-tour=qa]', title: 'Controllo qualità', text: 'Per ogni foto ti dico cosa guardare. Apri "prima / dopo" e verifica che bordi e difetti siano intatti.' },
       { tab: 'dati', sel: '[data-tour=ai-dati]', title: '2 · Dati', text: 'Gemini legge foto ed etichette e propone marca, taglia, materiale e difetti. Li confermi tu.' },
       { tab: 'dati', sel: '[data-tour=campi]', title: 'Campi e misure', text: 'Misure prese col capo steso: servono all\'annuncio e a calcolare la vestibilità.' },
@@ -112,6 +112,9 @@
   // ================================================================== FOTO
   V.paneFoto = async function (el, { st, id, t, agg }) {
     const a = st.a, ff = S.fotoFinali(a, st.lista), da = S.daElaborare(st.lista);
+    const sorg = new Map(st.lista.map(f => [f.id, f]));
+    const originale = x => (x.f.report && x.f.report.dettaglio) || ((sorg.get(S.chiaveFoto(x.f)) || {}).trattamento === 'originale');
+    const etichetta = x => x.f.tipo === 'ai' ? x.tipo : originale(x) ? 'originale' : x.tipo === 'articolo' ? 'pronta' : x.tipo;
     const rep = st.lista.filter(f => (f.tipo === 'sfondo' || f.tipo === 'indossata') && f.report).sort((x, y) => (x.ordine - y.ordine));
     const avv = rep.filter(f => f.report.avvisi.length).length;
     el.innerHTML = `
@@ -122,13 +125,16 @@
     <div class="card">
       <div class="spread"><h2 style="margin:0">Foto finali, nell'ordine per Vinted</h2>
         <button class="btn sec sm" type="button" id="f-rifai" ${st.lista.some(f => f.tipo === 'originale' || f.tipo === 'indossata_orig') ? '' : 'disabled'}>${icon('refresh')} Rielabora tutte</button></div>
-      <p class="small muted">Il capo è quello vero: cambia solo lo sfondo. Tocca una foto per vederla grande; la stella la mette in copertina.</p>
+      <p class="small muted">Il capo è quello vero: cambia solo lo sfondo. Etichette e dettagli da vicino restano originali. Tocca una foto per vederla grande; la stella la mette in copertina; ${icon('tag')} la lascia originale, ${icon('cut')} la scontorna.</p>
       <div class="gal" data-tour="galleria">${ff.length ? ff.map(x => `<div class="ph">
         <img data-mini="${x.f.id}" alt="foto ${x.n}" loading="lazy">
         <span class="n">${x.n}${x.n === 1 ? ' · copertina' : ''}</span>
         ${x.n !== 1 && x.f.tipo !== 'ai' && !x.grezza ? `<button class="btn sec icon sm cover" type="button" data-cop="${S.chiaveFoto(x.f)}" title="Usa come copertina" aria-label="Usa come copertina">${icon('star')}</button>` : ''}
-        ${x.grezza ? '<span class="chip warn badge">da elaborare</span>' : ''}
-        <div class="bar"><span class="muted">${esc(x.tipo)}</span><span class="row" style="gap:4px">
+        ${x.grezza ? '<span class="chip warn badge">da elaborare</span>' : originale(x) && x.f.tipo !== 'ai' ? '<span class="chip acc badge">originale</span>' : ''}
+        <div class="bar"><span class="muted">${esc(etichetta(x))}</span><span class="row" style="gap:4px">
+          ${x.f.tipo !== 'ai' && (x.f.tipo === 'sfondo' || x.f.tipo === 'originale') ? (originale(x)
+            ? `<button class="btn ghost icon sm" type="button" data-tr="${S.chiaveFoto(x.f)}:scontorna" aria-label="Scontorna" title="Scontorna: sfondo nuovo">${icon('cut')}</button>`
+            : `<button class="btn ghost icon sm" type="button" data-tr="${S.chiaveFoto(x.f)}:originale" aria-label="Tieni originale" title="Tieni originale (etichetta o dettaglio)">${icon('tag')}</button>`) : ''}
           <button class="btn ghost icon sm" type="button" data-dl="${x.f.id}" aria-label="Scarica" title="Scarica">${icon('download')}</button>
           <button class="btn ghost icon sm" type="button" data-rm="${x.f.tipo === 'ai' ? x.f.id : S.chiaveFoto(x.f)}" aria-label="Elimina" title="Elimina">${icon('trash')}</button></span></div>
       </div>`).join('') : '<p class="muted">Nessuna foto: aggiungile qui sotto.</p>'}</div>
@@ -137,8 +143,8 @@
       <div class="spread"><h2 style="margin:0">Controllo qualità</h2><span class="chip ${avv ? 'warn' : 'ok'}">${avv ? avv + ' da guardare' : 'tutto ok'}</span></div>
       <p class="small muted">Apri "prima / dopo" per controllare che bordi e difetti siano intatti.</p>
       <div class="scroll"><table><tr><th>Foto</th><th>Sfondo</th><th class="right">Luce</th><th>Cosa controllare</th><th></th></tr>
-      ${rep.map(f => { const r = f.report; return `<tr><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : 'ripiego'}</div></td>
-        <td>${r.sfondo_sostituito ? '<span class="chip ok">sostituito</span>' : '<span class="chip bad">no</span>'}</td>
+      ${rep.map(f => { const r = f.report; return `<tr><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : r.scontorno === 'nessuno' ? 'senza scontorno' : 'ripiego'}</div></td>
+        <td>${r.dettaglio ? '<span class="chip acc">originale</span>' : r.sfondo_sostituito ? '<span class="chip ok">sostituito</span>' : '<span class="chip bad">no</span>'}</td>
         <td class="right mono">×${String(r.guadagno).replace('.', ',')}</td>
         <td class="small">${r.avvisi.length ? r.avvisi.map(w => `<div>• ${esc(w)}</div>`).join('') : '<span class="muted">niente</span>'}</td>
         <td class="nowrap">${f.confronto ? `<button class="btn ghost sm" type="button" data-pd="${f.id}">prima / dopo</button>` : ''}</td></tr>`; }).join('')}
@@ -158,6 +164,10 @@
     $$('[data-rm]', el).forEach(b => b.onclick = async () => {
       if (!await UI.conferma('Eliminare la foto?', 'Elimino la foto e la sua versione con lo sfondo.', 'Elimina', true)) return;
       await S.eliminaFoto(id, +b.dataset.rm); await S.aggiornaCalcoli(id); agg(['foto', 'ai', 'vendita', 'annuncio']);
+    });
+    $$('[data-tr]', el).forEach(b => b.onclick = () => {
+      const [src, val] = b.dataset.tr.split(':');
+      S.impostaTrattamento(id, +src, val).then(() => agg(['foto', 'vendita', 'ai'])).catch(e => V.errore(e, 'Foto'));
     });
     const lancia = opz => { S.elabora(id, opz).then(() => agg(['foto', 'vendita', 'annuncio', 'ai'])).catch(e => V.errore(e, 'Sfondi')); };
     if ($('#f-ora', el)) $('#f-ora', el).onclick = () => lancia({ ids: da.map(f => f.id) });
@@ -329,22 +339,76 @@
   };
 
   // ================================================================== ANNUNCIO
-  V.paneAnnuncio = async function (el, { st }) {
-    const a = st.a, ann = a.annuncio || {}, c = a.campi || {}, r = a.prezzo || {};
-    const menu = [['Categoria', ann.categoria_vinted], ['Marca', c.marca], ['Taglia', c.taglia], ['Condizioni', VS.CONDIZIONI[VS.normCond(c.condizione)]], ['Colore', c.colore], ['Materiale', c.materiale], ['Prezzo', r.ok ? String(r.prezzo_pubblicazione).replace('.', ',') : '']];
+  V.paneAnnuncio = async function (el, { st, id, t, agg }) {
+    const a = st.a, ann = a.annuncio || {}, c = a.campi || {}, r = a.prezzo || {}, cfg = st.cfg;
+    const FONTI = { automatico: ['testo automatico', ''], gemini: ['scritto con Gemini', 'acc'], gemini_modificato: ['Gemini + tue modifiche', 'acc'], manuale: ['modificato da te', 'ok'] };
+    const fonte = FONTI[ann.fonte] || FONTI.automatico, gem = !!cfg.gemini_api_key, custom = ann.fonte && ann.fonte !== 'automatico';
+    const menu = [['Categoria', ann.categoria_vinted], ['Marca', c.marca], ['Taglia', c.taglia], ['Condizioni', VS.CONDIZIONI[VS.normCond(c.condizione)]], ['Colore', c.colore], ['Materiale', c.materiale],
+      ['Dimensione pacco', ann.pacco ? ann.pacco + ' (indicativa)' : ''], ['Prezzo', r.ok ? String(r.prezzo_pubblicazione).replace('.', ',') : '']];
     el.innerHTML = `<div class="card" data-tour="testi">
-      ${(ann.campi_mancanti || []).length ? `<div class="note"><span>Da completare nella scheda Dati: ${esc(ann.campi_mancanti.join(', '))}</span></div>` : ''}
-      <div class="copyrow"><b>Titolo</b><button class="btn sec sm" type="button" data-copia="t">${icon('copy')} Copia</button></div>
-      <pre class="out" id="t_tit">${esc(ann.titolo || '')}</pre>
-      <div class="copyrow"><b>Descrizione</b><button class="btn sec sm" type="button" data-copia="d">${icon('copy')} Copia</button></div>
-      <pre class="out" id="t_desc">${esc(ann.descrizione || '')}</pre>
+      <div class="spread"><h2 style="margin:0">Testo dell'annuncio</h2><span class="chip ${fonte[1]}" id="t_fonte">${fonte[0]}</span></div>
+      ${(ann.campi_mancanti || []).length ? `<div class="note" style="margin-top:12px"><span>Da completare nella scheda Dati: ${esc(ann.campi_mancanti.join(', '))}</span></div>` : ''}
+      ${custom && ann.superato ? `<div class="note warn" id="t_sup" style="margin-top:12px"><span>Hai cambiato i dati del capo dopo questo testo: ${gem ? 'riscrivilo con Gemini oppure ' : ''}controllalo e conferma.</span>
+        <span class="row" style="gap:6px">${gem ? `<button class="btn sm" type="button" data-gem>${icon('spark')} Riscrivi</button>` : ''}<button class="btn sec sm" type="button" id="t_ok">Va bene così</button></span></div>` : ''}
+      <div class="copyrow" style="margin-top:12px"><label for="t_tit"><b>Titolo</b> <span class="small muted" id="t_nt"></span></label><button class="btn sec sm" type="button" data-copia="t">${icon('copy')} Copia</button></div>
+      <textarea id="t_tit" rows="2" maxlength="120" spellcheck="true" style="min-height:0;resize:none"></textarea>
+      <div class="copyrow" style="margin-top:12px"><label for="t_desc"><b>Descrizione</b> <span class="small muted" id="t_nd"></span></label><button class="btn sec sm" type="button" data-copia="d">${icon('copy')} Copia</button></div>
+      <textarea id="t_desc" rows="16" spellcheck="true" style="min-height:320px"></textarea>
+      <div class="small muted" id="t_stato" style="min-height:1.4em;margin-top:4px"></div>
+      <div id="t_avv"></div>
       ${((a.vestibilita || {}).avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
+      <div class="row" style="margin-top:10px">
+        ${gem ? `<button class="btn" type="button" data-gem>${icon('spark')} ${custom && /gemini/.test(ann.fonte) ? 'Riscrivi con Gemini' : 'Scrivi con Gemini'}</button>` : `<a class="btn sec" href="#/collegamenti">${icon('spark')} Collega Gemini per testi migliori</a>`}
+        ${custom ? `<button class="btn ghost" type="button" id="t_auto">${icon('refresh')} Torna al testo automatico</button>` : ''}
+      </div>
+      <p class="small muted" style="margin:10px 0 0">${gem ? 'Gemini riceve solo i dati della scheda (niente foto) e non può inventare misure: dove mancano scrive [__ cm]. Con la chiave gratuita Google può usare i testi inviati per migliorare i suoi prodotti. ' : ''}Puoi modificare titolo e descrizione qui: le modifiche si salvano da sole. Rileggi sempre prima di pubblicare.</p>
     </div>
     <div class="card"><h2>Valori da scegliere nei menu di Vinted</h2>
       <dl class="kv">${menu.map(([k, v], i) => `<dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">–</span>'}</dd><dd>${v ? `<button class="btn ghost sm" type="button" data-mv="${i}">${icon('copy')}</button>` : ''}</dd>`).join('')}</dl>
-      <p class="small muted" style="margin-top:10px">Il percorso di categoria è indicativo: Vinted cambia i menu ogni tanto, scegli la voce più vicina.</p></div>`;
-    $$('[data-copia]', el).forEach(b => b.onclick = () => UI.copia(b.dataset.copia === 't' ? ann.titolo || '' : ann.descrizione || '', b));
-    $$('[data-mv]', el).forEach(b => b.onclick = () => UI.copia(String(menu[+b.dataset.mv][1]), b));
+      <p class="small muted" style="margin-top:10px">Il percorso di categoria è indicativo: Vinted cambia i menu ogni tanto, scegli la voce più vicina. Condizioni: nel dubbio scegli il livello inferiore. La dimensione del pacco è una stima per categoria: se il capo è pesante o voluminoso scegli quella più grande. Tra le foto metti sempre etichette e difetti reali.</p></div>`;
+    const tit = $('#t_tit', el), desc = $('#t_desc', el);
+    tit.value = ann.titolo || ''; desc.value = ann.descrizione || '';
+    let salvato = [tit.value, desc.value], timer = null, fonteOra = ann.fonte || 'automatico';
+    const conta = () => {
+      const nt = tit.value.length, nd = desc.value.length;
+      $('#t_nt', el).innerHTML = `<span class="${nt > 80 ? 'bad-t' : ''}">${nt}/80</span>`;
+      $('#t_nd', el).innerHTML = `<span class="${nd > 2000 ? 'bad-t' : ''}">${nd.toLocaleString('it-IT')}/2.000</span>`;
+      $('#t_avv', el).innerHTML = VS.controllaTesto(tit.value, desc.value, c, cfg.profilo).map(w => `<div class="note small warn"><span>${esc(w)}</span></div>`).join('');
+    };
+    const salva = async () => {
+      clearTimeout(timer); timer = null;
+      if (tit.value === salvato[0] && desc.value === salvato[1]) return;
+      const val = [tit.value, desc.value];
+      try {
+        const a2 = await S.salvaTesto(id, val[0], val[1]); salvato = val;
+        if (!V.vivo(t)) return;
+        fonteOra = (a2.annuncio || {}).fonte || 'manuale';
+        const f = FONTI[fonteOra] || FONTI.manuale, ch = $('#t_fonte', el);
+        if (ch) { ch.textContent = f[0]; ch.className = 'chip ' + f[1]; }
+        $('#t_stato', el).textContent = 'Modifiche salvate.';
+        agg(['vendita']);
+      } catch (e) { V.errore(e); }
+    };
+    tit.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+    [tit, desc].forEach(x => { x.oninput = () => { if (x === tit && /\n/.test(tit.value)) tit.value = tit.value.replace(/\s*\n\s*/g, ' '); conta(); $('#t_stato', el).textContent = ''; clearTimeout(timer); timer = setTimeout(salva, 900); }; x.onblur = () => { if (timer) salva(); }; });
+    conta();
+    $$('[data-copia]', el).forEach(b => b.onclick = () => { if (timer) salva(); UI.copia(b.dataset.copia === 't' ? tit.value : desc.value, b); });
+    $$('[data-mv]', el).forEach(b => b.onclick = () => UI.copia(String(menu[+b.dataset.mv][1]).replace(' (indicativa)', ''), b));
+    $$('[data-gem]', el).forEach(b => b.onclick = async () => {
+      if (timer) await salva();
+      if (/manuale|modificato/.test(fonteOra) && !await UI.conferma('Riscrivere il testo?', 'Il testo attuale contiene tue modifiche: Gemini lo sostituisce con uno nuovo.', 'Riscrivi')) return;
+      $$('[data-gem]', el).forEach(x => x.disabled = true);
+      try { await S.scriviTesti(id); agg(['annuncio', 'vendita']); }
+      catch (e) { $$('[data-gem]', el).forEach(x => x.disabled = false); V.errore(e, 'Gemini'); }
+    });
+    const auto = $('#t_auto', el);
+    if (auto) auto.onclick = async () => {
+      if (!await UI.conferma('Tornare al testo automatico?', 'Il testo scritto con Gemini e le tue modifiche verranno sostituiti dal testo generato dai dati.', 'Sostituisci')) return;
+      clearTimeout(timer); timer = null;
+      await S.testoAutomatico(id); agg(['annuncio', 'vendita']);
+    };
+    const ok = $('#t_ok', el);
+    if (ok) ok.onclick = async () => { if (timer) await salva(); await S.confermaTesto(id); agg(['annuncio']); };
   };
 
   // ================================================================== IMMAGINI AI
@@ -429,12 +493,15 @@
     const prepara = async () => {
       if (kit && kitPer === sel.value) return kit;
       $('#ag-n', el).textContent = '(preparo…)';
+      const per = sel.value;
       try {
-        kit = await S.kitApp(id, sel.value); kitPer = sel.value;
+        const k = await S.kitApp(id, per);
+        if (per !== sel.value) return prepara(); // nel frattempo hai cambiato scelta: vale l'ultima
+        kit = k; kitPer = per;
         $('#ag-n', el).textContent = `(${kit.files.length} foto: ${kit.files.map(f => f.name).join(', ')})`;
         $('#ag-testo', el).textContent = kit.prompt;
         $('#ag-avvisi', el).innerHTML = kit.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
-      } catch (e) { kit = null; $('#ag-n', el).textContent = ''; V.errore(e); }
+      } catch (e) { if (per !== sel.value) return prepara(); kit = null; $('#ag-n', el).textContent = ''; V.errore(e); }
       return kit;
     };
     sel.onchange = () => { kit = null; prepara(); };

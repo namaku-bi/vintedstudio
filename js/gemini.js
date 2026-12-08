@@ -100,8 +100,8 @@
     return { blob: b64Blob(imm[imm.length - 1]), testo, modello: dati._modello };
   }
 
-  async function generaJSON(cfg, parti) {
-    const dati = await genera(cfg, unici([cfg.modello_testo, ...TESTO]), parti, { responseMimeType: 'application/json', temperature: 0.1 });
+  async function generaJSON(cfg, parti, gen) {
+    const dati = await genera(cfg, unici([cfg.modello_testo, ...TESTO]), parti, Object.assign({ responseMimeType: 'application/json', temperature: 0.1 }, gen || {}));
     let t = estrai(dati).testo.trim().replace(/^```json/, '').replace(/```$/, '').trim();
     try { return JSON.parse(t); } catch (e) { throw new ErroreAI('Risposta non leggibile dal modello.'); }
   }
@@ -145,7 +145,9 @@
     lato: 'SIDE view: true 90-degree profile (her left side towards the camera), standing naturally.',
     retro: 'BACK view: she faces away from the camera; her face is not visible.',
   };
-  const SCENA = 'SCENE (match the scene reference image exactly): light grey wooden parquet floor, plain off-white wall, white skirting board, bright soft diffuse daylight, realistic soft shadow on the floor. No props, no furniture, no text, no logos, no watermark. Real smartphone/camera photo look, natural colours, no beauty filter.';
+  const SCENA_PARQUET = 'SCENE (match the scene reference image exactly): light grey wooden parquet floor, plain off-white wall, white skirting board, bright soft diffuse daylight, realistic soft shadow on the floor. No props, no furniture, no text, no logos, no watermark. Real smartphone/camera photo look, natural colours, no beauty filter.';
+  const SCENA_BIANCO = 'SCENE (match the scene reference image exactly): seamless clean white photo studio (white wall and white floor, no visible corner line), bright soft diffuse light, realistic soft shadow on the floor under the subject. No props, no furniture, no text, no logos, no watermark. Real camera photo look, natural colours, no beauty filter.';
+  const SCENA = sf => sf === 'parquet' ? SCENA_PARQUET : SCENA_BIANCO;
   const n = v => (VS.n ? VS.n(v) : v);
 
   function bloccoCapo(item, vest) {
@@ -158,7 +160,7 @@
     return r.join('\n');
   }
 
-  function promptProva(item, vest, prof, vista, nRif, nCapo) {
+  function promptProva(item, vest, prof, vista, nRif, nCapo, sfondo) {
     return [
       'Create ONE photorealistic, honest photo for a second-hand clothing listing.',
       `Show the SAME real woman from the person reference images (images 1-${nRif}) wearing the garment from the garment images (images ${nRif + 1}-${nRif + nCapo}).`,
@@ -169,7 +171,7 @@
       '- Keep the rest of her outfit neutral and as in the references (simple basics), shoes neutral.',
       '', bloccoCapo(item, vest), '',
       `POSE AND FRAMING: ${VISTE[vista]} Full body from head to feet in frame (for the back view the head is seen from behind), camera at chest height, natural relaxed pose, no fashion posing.`,
-      SCENA, 'Output: a single portrait 3:4 photo. No collage, no split screen, no text.',
+      SCENA(sfondo), 'Output: a single portrait 3:4 photo. No collage, no split screen, no text.',
     ].join('\n');
   }
 
@@ -178,14 +180,14 @@
     busto: 'a white matte female dress-form torso (from neck to upper thighs) with a curvy figure (full bust, defined waist, wide hips), on a slim stand, no head, no arms',
     testa: 'a white matte female mannequin head with neck and shoulders, smooth featureless face',
   };
-  function promptManichino(item, vest, tipo, nCapo, mm) {
+  function promptManichino(item, vest, tipo, nCapo, mm, sfondo) {
     return [
       'Create ONE photorealistic, honest product photo for a second-hand clothing listing.',
       `Put the garment from the garment images (images 1-${nCapo}) on ${MANICHINI[tipo]}.`,
       `Mannequin measurements: bust ${n(mm.busto)} cm, waist ${n(mm.vita)} cm, hips ${n(mm.fianchi)} cm. The garment must drape according to its real measurements on this mannequin (do not resize the garment to fit).`,
       '', bloccoCapo(item, vest), '',
       'FRAMING: front view, the whole mannequin and garment visible and centred, camera at mid height.',
-      SCENA, 'Output: a single portrait 3:4 photo. No people, no collage, no text.',
+      SCENA(sfondo), 'Output: a single portrait 3:4 photo. No people, no collage, no text.',
     ].join('\n');
   }
 
@@ -196,7 +198,10 @@
     lato: 'Vista di PROFILO: laterale vera a 90 gradi (il suo lato sinistro verso la fotocamera), in piedi in modo naturale.',
     retro: 'Vista di SCHIENA: è girata, il viso non si vede.',
   };
-  const SCENA_IT = 'SCENA (come nella foto della stanza vuota): parquet in legno grigio chiaro, parete bianco sporco, battiscopa bianco, luce del giorno morbida e diffusa, ombra realistica sul pavimento. Niente oggetti, mobili, testo, loghi o filigrane. Aspetto di una vera foto da smartphone, colori naturali, nessun filtro di bellezza.';
+  const SCENA_IT = sf => sf === 'parquet'
+    ? 'SCENA (come nella foto della stanza vuota): parquet in legno grigio chiaro, parete bianco sporco, battiscopa bianco, luce del giorno morbida e diffusa, ombra realistica sul pavimento. Niente oggetti, mobili, testo, loghi o filigrane. Aspetto di una vera foto da smartphone, colori naturali, nessun filtro di bellezza.'
+    : 'SCENA (come nella foto dello studio vuoto): studio fotografico bianco senza stacchi (parete e pavimento bianchi, nessuno spigolo visibile), luce morbida e luminosa, ombra realistica sul pavimento sotto il soggetto. Niente oggetti, mobili, testo, loghi o filigrane. Aspetto di una vera foto, colori naturali, nessun filtro di bellezza.';
+  const STANZA_IT = sf => sf === 'parquet' ? 'la foto di una stanza vuota con il parquet' : 'la foto di uno studio fotografico bianco vuoto';
   function bloccoCapoIt(item, vest) {
     const difetti = String(item.difetti || '').trim(), fit = vest && vest.it && vest.it.length ? vest.it.join('; ') : '';
     const r = ['CAPO (riproducilo fedelmente dalle foto del capo):',
@@ -206,11 +211,11 @@
     if (fit) r.push(`- VESTIBILITÀ calcolata dalle misure reali (rendila con onestà, NON adattare il capo per lusingare il corpo): ${fit}.`);
     return r.join('\n');
   }
-  function promptProvaApp(item, vest, prof, vista) {
+  function promptProvaApp(item, vest, prof, vista, sfondo) {
     return [
       'Crea UNA foto realistica e onesta per un annuncio di vestiti usati.',
-      'Tra le immagini allegate ci sono: una o due foto di una donna vera, alcune foto di un capo d\'abbigliamento e la foto di una stanza vuota con il parquet.',
-      'Mostra LA STESSA donna delle sue foto mentre indossa il capo delle foto del capo, dentro la stanza della foto della stanza.',
+      `Tra le immagini allegate ci sono: una o due foto di una donna vera, alcune foto di un capo d'abbigliamento e ${STANZA_IT(sfondo)}.`,
+      `Mostra LA STESSA donna delle sue foto mentre indossa il capo delle foto del capo, nello stesso ambiente della ${STANZA_IT(sfondo).replace('la foto di ', 'foto di ')}.`,
       '', 'IDENTITÀ (la cosa più importante, va mantenuta esattamente):',
       '- Stesso viso e lineamenti, stesso colore e grana della pelle, stessi capelli (colore, lunghezza, acconciatura), stessa corporatura, proporzioni e peso delle sue foto. Non snellire, non rimodellare, non abbellire, non levigare la pelle, non cambiare età né proporzioni.',
       '- TATUAGGI: riproduci ogni tatuaggio visibile da questo punto di vista, nella stessa posizione, dimensione, disegno e colore. Non aggiungere tatuaggi che non ci sono e non toglierne. Se il capo copre una zona tatuata, semplicemente non si vede.',
@@ -218,7 +223,7 @@
       '- Il resto dell\'abbigliamento resta neutro e semplice, come nelle sue foto; scarpe neutre.',
       '', bloccoCapoIt(item, vest), '',
       `POSA E INQUADRATURA: ${VISTE_IT[vista]} Figura intera dalla testa ai piedi (nella vista di schiena la testa si vede da dietro), fotocamera all'altezza del petto, posa naturale e rilassata, niente pose da sfilata.`,
-      SCENA_IT, 'Risultato: una sola foto verticale in formato 3:4. Niente collage, niente immagini affiancate, niente testo. Rispondi solo con l\'immagine.',
+      SCENA_IT(sfondo), 'Risultato: una sola foto verticale in formato 3:4. Niente collage, niente immagini affiancate, niente testo. Rispondi solo con l\'immagine.',
     ].join('\n');
   }
   const MANICHINI_IT = {
@@ -226,15 +231,15 @@
     busto: 'un busto da sartoria femminile bianco opaco (dal collo all\'inizio delle cosce), dalla figura formosa (seno pieno, vita definita, fianchi larghi), su un sostegno sottile, senza testa e senza braccia',
     testa: 'una testa da manichino femminile bianca opaca con collo e spalle, viso liscio senza lineamenti',
   };
-  function promptManichinoApp(item, vest, tipo, mm) {
+  function promptManichinoApp(item, vest, tipo, mm, sfondo) {
     return [
       'Crea UNA foto prodotto realistica e onesta per un annuncio di vestiti usati.',
-      'Tra le immagini allegate ci sono alcune foto di un capo d\'abbigliamento e la foto di una stanza vuota con il parquet.',
+      `Tra le immagini allegate ci sono alcune foto di un capo d'abbigliamento e ${STANZA_IT(sfondo)}.`,
       `Fai indossare il capo delle foto a ${MANICHINI_IT[tipo]}.`,
       `Misure del manichino: seno ${n(mm.busto)} cm, vita ${n(mm.vita)} cm, fianchi ${n(mm.fianchi)} cm. Il capo deve cadere secondo le sue misure reali su questo manichino (non ridimensionare il capo per farlo stare bene).`,
       '', bloccoCapoIt(item, vest), '',
       'INQUADRATURA: vista frontale, manichino e capo interi, visibili e centrati, fotocamera a metà altezza.',
-      SCENA_IT, 'Risultato: una sola foto verticale in formato 3:4. Niente persone, niente collage, niente testo. Rispondi solo con l\'immagine.',
+      SCENA_IT(sfondo), 'Risultato: una sola foto verticale in formato 3:4. Niente persone, niente collage, niente testo. Rispondi solo con l\'immagine.',
     ].join('\n');
   }
 
@@ -246,6 +251,35 @@ STRICT RULES: use null for anything you cannot READ or SEE clearly. Never guess 
 Extract every listing visible. Return JSON: {"annunci": [{"prezzo": number (item price, WITHOUT the buyer protection fee if both are shown), "condizione": Italian condition text if visible else null, "taglia": text or null, "marca": text or null, "titolo": short text, "preferiti": integer or null}]}.
 Use null when not readable. Do not invent listings.`;
 
-  g.Gemini = { MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
+  /** testi dell'annuncio: Gemini riceve solo i dati veri del capo (niente foto) e scrive titolo e descrizione */
+  function promptTesti(fatti, lim) {
+    return `Sei una venditrice italiana esperta di Vinted che scrive i propri annunci di abbigliamento. Scrivi TITOLO e DESCRIZIONE per l'articolo descritto nei DATI qui sotto.
+
+DATI (JSON, l'unica fonte di verità):
+${JSON.stringify(fatti, null, 1)}
+
+REGOLE ASSOLUTE
+- Usa SOLO informazioni presenti nei DATI. Non inventare misure, tessuti, fodere, tasche, chiusure, difetti, provenienza, anni, storie personali o occasioni in cui è stato indossato.
+- Se una misura richiesta vale null scrivi il segnaposto [__ cm] al posto del numero. Se la taglia o la composizione mancano scrivi [DA COMPLETARE].
+- Nessun brand diverso da "marca" (nemmeno per confronto, "stile X" o tag): Vinted rimuove gli annunci con brand non pertinenti. Se marca è vuota non nominare brand.
+- Vietate le frasi fatte e gli aggettivi vuoti: must-have, imperdibile, eleganza senza tempo, capo versatile, perfetto per ogni occasione, pezzo unico, bellissimo, stupendo, meraviglioso, favoloso, iconico, da non perdere, non fartelo scappare.
+- Niente emoji nel titolo; al massimo 2 emoji sobrie in tutta la descrizione (meglio nessuna). Niente maiuscolo urlato, niente punti esclamativi a raffica.
+- Non scrivere nulla sulle foto né sull'AI: la nota sulle foto la aggiungo io in fondo.
+- I difetti vanno detti in modo chiaro e onesto, con le parole dei DATI.
+
+TITOLO (massimo 80 caratteri, ideale 55-75): formula [Brand] [Tipologia/modello esatto] [Materiale o dettaglio chiave] [Taglia] [Colore reale] [Condizione]. I primi termini pesano di più nella ricerca. Parole che una persona scriverebbe davvero cercando il capo. Puoi partire da questa proposta e migliorarla: "${fatti.titolo_proposto}".
+
+DESCRIZIONE: tra ${lim.min} e ${lim.max} caratteri spazi inclusi (MAI oltre ${lim.max}), tono umano, concreto e caldo, in prima persona, frasi brevi, adatta al telefono. Struttura a piramide rovesciata, paragrafi separati da una riga vuota, senza titoli in grassetto o markdown:
+1. Apertura (2-3 frasi): cos'è, come veste davvero (usa "vestibilita" e il profilo della venditrice se presenti) e il suo punto di forza oggettivo. Deve far venire voglia di continuare a leggere, senza esagerare.
+2. Scheda tecnica: elenco con trattini: brand, taglia di etichetta e vestibilità, composizione e come si presenta il tessuto (solo se deducibile dalla composizione, es. lana = calda), colore, misure in piano in cm, dettagli presenti nei DATI.
+3. Condizioni: stato reale e difetti, con trasparenza.
+4. Styling e stagione: 2-3 abbinamenti realistici, stagioni adatte, stile/estetica solo se pertinente (es. minimal, vintage, streetwear, y2k, quiet luxury, office).
+5. Spedizione: spedisco con cura, piegato e protetto; aperta a proposte ragionevoli e a lotti con altri articoli del mio armadio.
+6. Ultima riga: "Parole chiave:" seguita da 10-18 termini separati da virgola, tutti pertinenti al 100% (tipologia e sinonimi, taglio, materiale, colore e tonalità, stile, stagione, occasione, taglia, donna). Solo il brand reale.
+
+Rispondi solo con JSON: {"titolo": "...", "descrizione": "..."}`;
+  }
+
+  g.Gemini = { promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
     promptProva, promptManichino, promptProvaApp, promptManichinoApp, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI, URL_APP: 'https://gemini.google.com/app' };
 })(self);
