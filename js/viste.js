@@ -553,7 +553,9 @@
         <li><b>Descrizione</b>: in alto cosa è e come veste, poi scheda con misure in piano, condizioni oneste, abbinamenti e stagione, spedizione, e in fondo una riga di parole chiave. L'app resta entro 2.000 caratteri; se Vinted dovesse tagliare il testo, accorcia le parole chiave.</li>
         <li><b>Parole chiave</b>: solo termini che descrivono davvero il capo e solo il suo brand. Se citi altri brand, Vinted può nascondere l'annuncio.</li>
         <li>Niente frasi fatte ("imperdibile", "eleganza senza tempo", "bellissimo"): l'app le segnala in giallo.</li>
-        <li>Se mancano misure trovi <code>[__ cm]</code>: misura il capo in piano e scrivi il numero, oppure completa la scheda Dati.</li></ul>`],
+        <li>Se mancano misure trovi <code>[__ cm]</code>: misura il capo in piano e scrivi il numero, oppure completa la scheda Dati.</li>
+        <li>Niente hashtag, link, numeri di telefono o nomi di altre piattaforme: l'app li segnala.</li>
+        <li>Pubblica le bozze poche alla volta e con regolarità: Vinted distribuisce in proporzione gli articoli caricati tutti insieme.</li></ul>`],
       ['Usarla sul telefono', `<p>Apri l'indirizzo del tuo sito (quello di Netlify) nel browser del telefono, poi:</p>
         <ul class="check-list"><li><b>iPhone (Safari)</b>: tasto Condividi › "Aggiungi alla schermata Home".</li><li><b>Android (Chrome)</b>: menu ⋮ › "Installa app" o "Aggiungi a schermata Home".</li></ul>
         <p>Così si apre come un'app e il browser protegge meglio i dati. Ogni dispositivo ha il suo archivio: per spostare gli articoli usa Impostazioni › Backup (esporta su un dispositivo, ripristina sull'altro).</p>

@@ -265,7 +265,9 @@ REGOLE ASSOLUTE
 - Vietate le frasi fatte e gli aggettivi vuoti: must-have, imperdibile, eleganza senza tempo, capo versatile, perfetto per ogni occasione, pezzo unico, bellissimo, stupendo, meraviglioso, favoloso, iconico, da non perdere, non fartelo scappare.
 - Niente emoji nel titolo; al massimo 2 emoji sobrie in tutta la descrizione (meglio nessuna). Niente maiuscolo urlato, niente punti esclamativi a raffica.
 - Non scrivere nulla sulle foto né sull'AI: la nota sulle foto la aggiungo io in fondo.
-- I difetti vanno detti in modo chiaro e onesto, con le parole dei DATI.
+- I difetti vanno detti in modo chiaro e onesto, con le parole dei DATI. Se nei DATI ci sono riparazioni, modifiche sartoriali, etichetta del brand mancante o odori, dillo.
+- Regole di Vinted: niente hashtag (#); niente link, email, numeri di telefono, nomi di altre piattaforme o inviti a pagare fuori dall'app; titolo con dettagli concreti, mai parole vaghe come bello, carino, top, super.
+- Se "materiali_extra" non è vuoto, nella scheda tecnica scrivi la composizione completa (nel menu di Vinted si scelgono solo i primi 3 materiali).
 
 TITOLO (massimo 80 caratteri, ideale 55-75): formula [Brand] [Tipologia/modello esatto] [Materiale o dettaglio chiave] [Taglia] [Colore reale] [Condizione]. I primi termini pesano di più nella ricerca. Parole che una persona scriverebbe davvero cercando il capo. Puoi partire da questa proposta e migliorarla: "${fatti.titolo_proposto}".
 
@@ -275,7 +277,7 @@ DESCRIZIONE: tra ${lim.min} e ${lim.max} caratteri spazi inclusi (MAI oltre ${li
 3. Condizioni: stato reale e difetti, con trasparenza.
 4. Styling e stagione: 2-3 abbinamenti realistici, stagioni adatte, stile/estetica solo se pertinente (es. minimal, vintage, streetwear, y2k, quiet luxury, office).
 5. Spedizione: spedisco con cura, piegato e protetto; aperta a proposte ragionevoli e a lotti con altri articoli del mio armadio.
-6. Ultima riga: "Parole chiave:" seguita da 10-18 termini separati da virgola, tutti pertinenti al 100% (tipologia e sinonimi, taglio, materiale, colore e tonalità, stile, stagione, occasione, taglia, donna). Solo il brand reale.
+6. Ultima riga: "Parole chiave:" seguita da 8-12 termini separati da virgola, senza #, tutti pertinenti al 100% (tipologia e sinonimi, taglio, materiale, colore e tonalità, stile, stagione, occasione, taglia, donna). Solo il brand reale.
 
 Rispondi solo con JSON: {"titolo": "...", "descrizione": "..."}`;
   }

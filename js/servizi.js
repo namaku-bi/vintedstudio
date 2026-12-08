@@ -220,6 +220,7 @@
       note_venditrice: c.note || '', misure_in_piano: misure,
       vestibilita: (a.vestibilita || {}).it || [],
       profilo_venditrice: prof.altezza_cm ? { altezza_cm: prof.altezza_cm, taglia_abituale: prof.taglia || '', foto_indossate_reali: !!ann.opz.indossateReali } : null,
+      materiali_menu: VS.materialiMenu(c.materiale).menu, materiali_extra: VS.materialiMenu(c.materiale).extra,
       stagione_suggerita: VS.stagione(VS.fibra(c.materiale)), parole_chiave_base: VS.paroleChiave(c), titolo_proposto: ann.titolo_auto,
     };
     UI.job.inizia((opz.prefisso || '') + 'Gemini scrive titolo e descrizione…', false);

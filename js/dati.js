@@ -323,7 +323,19 @@
     STAGIONE(VS.fibra(d.materiale)).forEach(add);
     add('donna');
     if (pulito(d.taglia)) add('taglia ' + pulito(d.taglia));
-    return out.slice(0, 16);
+    return out.slice(0, 12);
+  };
+  /** Vinted fa scegliere fino a 3 materiali nel modulo: gli altri vanno scritti in descrizione */
+  VS.materialiMenu = function (mat) {
+    const m = String(mat || '').toLowerCase(), voci = [];
+    for (const r of m.matchAll(/(\d{1,3}(?:[.,]\d+)?)\s*%\s*([a-zà-ù][a-zà-ù ]*)/g)) {
+      const f = FIBRE.find(x => r[2].includes(x)) || r[2].trim().split(' ')[0];
+      const nome = f === 'cachemire' ? 'cashmere' : f, p = VS.num(r[1]);
+      const g = voci.find(v => v.nome === nome); if (g) g.perc += p; else voci.push({ nome, perc: p });
+    }
+    if (!voci.length) FIBRE.forEach(f => { if (m.includes(f) && !voci.some(v => v.nome.includes(f) || f.includes(v.nome))) voci.push({ nome: f === 'cachemire' ? 'cashmere' : f, perc: 0 }); });
+    voci.sort((a, b) => b.perc - a.perc);
+    return { menu: voci.slice(0, 3).map(v => v.nome), extra: voci.slice(3).map(v => v.nome) };
   };
   VS.notaFoto = function (opz) {
     const t = ['Le foto del capo sono reali: ho uniformato solo lo sfondo, etichette e dettagli sono foto originali.'];
@@ -383,6 +395,8 @@
   // controlli su qualsiasi testo (automatico, Gemini o scritto a mano)
   const FRASI_FATTE = ['must-have', 'must have', 'imperdibile', 'eleganza senza tempo', 'senza tempo', 'capo versatile', 'non lasciartelo scappare', 'non fartelo scappare', 'perfetto per ogni occasione', 'per ogni occasione', 'pezzo unico', 'affarone', 'bellissim', 'stupend', 'meraviglios', 'favolos', 'mozzafiato', 'iconico', 'da non perdere'];
   const BRAND_NOTI = ['zara', 'h&m', 'shein', 'nike', 'adidas', "levi's", 'levis', 'mango', 'bershka', 'stradivarius', 'pull&bear', 'pull and bear', 'gucci', 'prada', 'chanel', 'louis vuitton', 'dior', 'primark', 'uniqlo', 'benetton', 'calzedonia', 'intimissimi', 'tezenis', 'guess', 'liu jo', 'pinko', 'max mara', 'massimo dutti', 'cos', 'arket', '& other stories', 'tommy hilfiger', 'ralph lauren', 'lacoste', 'calvin klein', 'michael kors', 'converse', 'vans', 'new balance', 'puma', 'the north face', 'patagonia', 'carhartt', 'diesel', 'armani', 'versace', 'fendi', 'balenciaga', 'burberry', 'moncler', 'twinset', 'motivi', 'oviesse', 'ovs', 'terranova', 'subdued', 'brandy melville', 'urban outfitters', 'asos', 'only', 'vero moda', 'sisley', 'kiko'];
+  const VAGHI_TITOLO = ['bello', 'bella', 'belli', 'belle', 'carino', 'carina', 'carini', 'carine', 'top', 'super', 'stupendo', 'stupenda', 'perfetto', 'perfetta', 'wow'];
+  const FUORI_APP = ['paypal', 'whatsapp', 'telegram', 'bonifico', 'satispay', 'postepay', 'instagram', 'tiktok', 'ebay', 'depop', 'subito.it', 'vestiaire', 'wallapop', 'etsy', 'facebook', 'marketplace'];
   VS.controllaTesto = function (titolo, desc, d, profilo) {
     const avvisi = [], t = String(titolo || ''), x = String(desc || ''), tutto = (t + '\n' + x).toLowerCase();
     if (t.length > 80) avvisi.push(`Titolo lungo (${t.length} caratteri): meglio stare entro 80.`);
@@ -390,6 +404,16 @@
     if (x.length > 2000) avvisi.push(`Descrizione di ${x.length} caratteri: supera i 2.000.`);
     if (/\[__|\[DA COMPLETARE\]/.test(x)) avvisi.push('Ci sono segnaposto da completare ([__ cm] o [DA COMPLETARE]): compila le misure o i dati mancanti.');
     const ff = FRASI_FATTE.filter(f => tutto.includes(f)); if (ff.length) avvisi.push('Frasi fatte da evitare: ' + ff.join(', ') + '.');
+    const vaghi = VAGHI_TITOLO.filter(w => new RegExp('(^|[^a-zà-ù])' + w + '($|[^a-zà-ù])', 'i').test(t));
+    if (vaghi.length) avvisi.push('Titolo con parole vaghe (' + vaghi.join(', ') + '): Vinted consiglia dettagli concreti come brand, colore, tipo di capo.');
+    if (/(^|\s)#[a-zà-ù0-9_]/i.test(t + '\n' + x)) avvisi.push('Ci sono hashtag (#): Vinted chiede di non usarli nella descrizione. Toglili.');
+    if (/https?:\/\/|www\.|\b[a-z0-9.-]+\.(com|it|net|org|eu)\b|@[a-z0-9.-]+\.[a-z]{2,}|(\+39\s?)?\b3\d{2}[\s.]?\d{3}[\s.]?\d{3,4}\b/i.test(x)) avvisi.push('Ci sono link, email o numeri di telefono: non sono ammessi negli annunci. Toglili.');
+    const fuori = FUORI_APP.filter(w => new RegExp('(^|[^a-zà-ù])' + w.replace('.', '\\.') + '($|[^a-zà-ù])', 'i').test(tutto));
+    if (fuori.length) avvisi.push('Nomina altre piattaforme o pagamenti fuori da Vinted (' + fuori.join(', ') + '): toglili, si vende e si paga solo nell\'app.');
+    const pk = x.match(/\n\s*parole chiave\s*:\s*([^\n]*)$/i);
+    if (pk && pk[1].split(',').filter(z => z.trim()).length > 12) avvisi.push('Riga "Parole chiave" lunga: tienila a 8-12 termini davvero pertinenti, le liste lunghe sembrano spam.');
+    const mm = VS.materialiMenu(d.materiale);
+    if (mm.extra.length && !mm.extra.every(f => x.toLowerCase().includes(f))) avvisi.push('Il capo ha più di 3 materiali: nel modulo di Vinted ne scegli 3, gli altri (' + mm.extra.join(', ') + ') scrivili in descrizione.');
     const marca = pulito(d.marca).toLowerCase();
     const altri = BRAND_NOTI.filter(b => b !== marca && !marca.includes(b) && new RegExp('(^|[^a-zà-ù])' + b.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[^a-zà-ù])', 'i').test(tutto));
     if (altri.length) avvisi.push('Nomina brand diversi da quello del capo (' + altri.join(', ') + '): Vinted nasconde gli annunci che citano brand non collegati, toglili.');

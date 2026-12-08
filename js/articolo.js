@@ -343,7 +343,7 @@
     const a = st.a, ann = a.annuncio || {}, c = a.campi || {}, r = a.prezzo || {}, cfg = st.cfg;
     const FONTI = { automatico: ['testo automatico', ''], gemini: ['scritto con Gemini', 'acc'], gemini_modificato: ['Gemini + tue modifiche', 'acc'], manuale: ['modificato da te', 'ok'] };
     const fonte = FONTI[ann.fonte] || FONTI.automatico, gem = !!cfg.gemini_api_key, custom = ann.fonte && ann.fonte !== 'automatico';
-    const menu = [['Categoria', ann.categoria_vinted], ['Marca', c.marca], ['Taglia', c.taglia], ['Condizioni', VS.CONDIZIONI[VS.normCond(c.condizione)]], ['Colore', c.colore], ['Materiale', c.materiale],
+    const menu = [['Categoria', ann.categoria_vinted], ['Marca', c.marca], ['Taglia', c.taglia], ['Condizioni', VS.CONDIZIONI[VS.normCond(c.condizione)]], ['Colore', c.colore], ['Materiale (max 3)', VS.materialiMenu(c.materiale).menu.join(', ') || c.materiale],
       ['Dimensione pacco', ann.pacco ? ann.pacco + ' (indicativa)' : ''], ['Prezzo', r.ok ? String(r.prezzo_pubblicazione).replace('.', ',') : '']];
     el.innerHTML = `<div class="card" data-tour="testi">
       <div class="spread"><h2 style="margin:0">Testo dell'annuncio</h2><span class="chip ${fonte[1]}" id="t_fonte">${fonte[0]}</span></div>
@@ -365,7 +365,16 @@
     </div>
     <div class="card"><h2>Valori da scegliere nei menu di Vinted</h2>
       <dl class="kv">${menu.map(([k, v], i) => `<dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">–</span>'}</dd><dd>${v ? `<button class="btn ghost sm" type="button" data-mv="${i}">${icon('copy')}</button>` : ''}</dd>`).join('')}</dl>
-      <p class="small muted" style="margin-top:10px">Il percorso di categoria è indicativo: Vinted cambia i menu ogni tanto, scegli la voce più vicina. Condizioni: nel dubbio scegli il livello inferiore. La dimensione del pacco è una stima per categoria: se il capo è pesante o voluminoso scegli quella più grande. Tra le foto metti sempre etichette e difetti reali.</p></div>`;
+      <p class="small muted" style="margin-top:10px">Il percorso di categoria è indicativo: Vinted cambia i menu ogni tanto, scegli la voce più vicina. Più campi compili (marca, taglia, colore, materiali, condizioni), più ricerche filtrate ti trovano. La dimensione del pacco è una stima per categoria: se il capo è pesante o voluminoso scegli quella più grande.</p></div>
+    <div class="card"><h2>Prima di pubblicare</h2>
+      <ul class="check-list">
+        <li>Prima foto: il capo intero, senza collage. Poi etichetta, dettagli e ogni difetto, con foto reali.</li>
+        <li>Condizioni: nel dubbio scegli il livello inferiore.</li>
+        <li>Materiali: nel menu al massimo 3; gli altri restano scritti in descrizione.</li>
+        <li>Niente hashtag, link, contatti o brand diversi da quello del capo.</li>
+        ${(ann.opz || {}).aiProva || (ann.opz || {}).aiManichino ? '<li>Hai immagini create con l\'AI: devono mostrare il capo com\'è davvero. Se nel modulo di Vinted trovi l\'opzione per segnalare le foto generate con l\'AI, attivala.</li>' : ''}
+        <li>Pubblica pochi articoli alla volta e con regolarità, invece di caricarli tutti insieme.</li>
+      </ul></div>`;
     const tit = $('#t_tit', el), desc = $('#t_desc', el);
     tit.value = ann.titolo || ''; desc.value = ann.descrizione || '';
     let salvato = [tit.value, desc.value], timer = null, fonteOra = ann.fonte || 'automatico';
