@@ -27,12 +27,54 @@
     };
 
     const render = { foto: pFoto, dati: pDati, prezzo: pPrezzo, annuncio: pAnnuncio, ai: pAI, vendita: pVendita };
-    V.aggiornaArticolo = async (quali) => {
+    // Quando un pannello viene ridisegnato (Approva, Rifiuta, ruota…) lo schermo resta fermo:
+    // l'elemento che avevi davanti torna alla stessa altezza, invece di saltare in cima alla pagina.
+    const INPUT = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+    const fotografaVista = () => {
+      const pane = $('#p-' + tab), y = scrollY;
+      const el = pane && $$('[data-fermo]', pane).find(e => e.getBoundingClientRect().bottom > 0);
+      const v = { y, chiave: el ? el.dataset.fermo : '', top: el ? el.getBoundingClientRect().top : 0, tu: false };
+      v.segna = () => { v.tu = true; }; // hai scrollato o toccato tu: da qui in poi non ti sposto
+      INPUT.forEach(e => addEventListener(e, v.segna, { capture: true, passive: true }));
+      return v;
+    };
+    const rimettiVista = v => {
+      const pane = $('#p-' + tab);
+      const el = v.chiave && pane && $$('[data-fermo]', pane).find(e => e.dataset.fermo === v.chiave);
+      const sistema = () => {
+        if (v.tu) return;
+        if (el && el.isConnected) { const d = el.getBoundingClientRect().top - v.top; if (Math.abs(d) > 1) scrollBy(0, d); }
+        else if (Math.abs(scrollY - v.y) > 1) scrollTo(0, v.y);
+      };
+      sistema();
+      // alcune parti (avvisi, kit per Gemini) arrivano un attimo dopo: per poco più di un secondo ricorreggo
+      const ro = window.ResizeObserver && pane ? new ResizeObserver(sistema) : null;
+      if (ro) ro.observe(pane);
+      setTimeout(() => { if (ro) ro.disconnect(); INPUT.forEach(e => removeEventListener(e, v.segna, true)); }, 1500);
+    };
+    // Un ridisegno alla volta: se ne arrivano altri mentre lavora (fine elaborazione, risposta di Gemini, un tuo clic)
+    // li unisco e li faccio dopo, con i dati più recenti. Prima potevano sovrapporsi e vinceva quello con i dati vecchi.
+    let catena = Promise.resolve(), inCoda = null;
+    V.aggiornaArticolo = quali => {
+      const q = quali || Object.keys(render);
+      if (inCoda) { q.forEach(k => inCoda.add(k)); return catena; }
+      inCoda = new Set(q);
+      catena = catena.then(() => { const s = [...inCoda]; inCoda = null; return ridisegna(s); }).catch(e => console.error(e));
+      return catena;
+    };
+    const ridisegna = async (quali) => {
       if (!V.vivo(t)) return;
       st = await carica(id); if (!st.a || !V.vivo(t)) return;
+      const vista = fotografaVista(), pannelli = [];
       head(); steps();
-      for (const k of quali || Object.keys(render)) { const el = $('#p-' + k); el.innerHTML = ''; UI.icone(el); await render[k](el); UI.icone(el); }
+      for (const k of quali || Object.keys(render)) {
+        const el = $('#p-' + k); pannelli.push(el);
+        el.style.minHeight = el.offsetHeight + 'px'; // la pagina non si accorcia mentre il pannello si ricostruisce
+        el.innerHTML = ''; UI.icone(el); await render[k](el); UI.icone(el);
+      }
       g.vsTab(tab);
+      pannelli.forEach(el => { el.style.minHeight = ''; });
+      if (V.vivo(t)) rimettiVista(vista);
     };
     const ctx = () => ({ st, id, t, agg: V.aggiornaArticolo });
 
@@ -151,7 +193,7 @@
         <button class="btn sec sm" type="button" id="f-rifai" ${st.lista.some(f => f.tipo === 'originale' || f.tipo === 'indossata_orig') ? '' : 'disabled'}>${icon('refresh')} Rielabora tutte</button></div>
       <p class="small muted">Ordine: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Il capo è quello vero: cambia solo lo sfondo. Etichette, dettagli e misure restano originali. Tocca una foto per vederla grande; la stella la mette in copertina; ${icon('tag')} la lascia originale, ${icon('cut')} la scontorna.</p>
       ${ff.length > 20 ? `<div class="note warn" style="margin:8px 0"><span>Ci sono ${ff.length} foto, ma Vinted ne accetta al massimo 20: le ultime ${ff.length - 20} (di solito misure o etichette) resterebbero fuori. Togli qualche foto o qualche immagine AI.</span></div>` : ''}
-      <div class="gal" data-tour="galleria">${ff.length ? ff.map(x => `<div class="ph">
+      <div class="gal" data-tour="galleria">${ff.length ? ff.map(x => `<div class="ph" data-fermo="ph-${x.f.id}">
         <img data-mini="${x.f.id}" alt="foto ${x.n}" loading="lazy">
         <span class="n">${x.n}${x.n === 1 ? ' · copertina' : ''}</span>
         ${x.n !== 1 && x.f.tipo !== 'ai' && !x.grezza ? `<button class="btn sec icon sm cover" type="button" data-cop="${S.chiaveFoto(x.f)}" title="Usa come copertina" aria-label="Usa come copertina">${icon('star')}</button>` : ''}
@@ -169,7 +211,7 @@
       <div class="spread"><h2 style="margin:0">Controllo qualità</h2><span class="chip ${avv ? 'warn' : 'ok'}">${avv ? avv + ' da guardare' : 'tutto ok'}</span></div>
       <p class="small muted">Apri "prima / dopo" per controllare che bordi e difetti siano intatti.</p>
       <div class="scroll"><table><tr><th>Foto</th><th>Sfondo</th><th class="right">Luce</th><th>Ritocchi</th><th>Cosa controllare</th><th></th></tr>
-      ${rep.map(f => { const r = f.report; return `<tr><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : r.scontorno === 'nessuno' ? 'senza scontorno' : 'ripiego'}</div></td>
+      ${rep.map(f => { const r = f.report; return `<tr data-fermo="qa-${f.id}"><td>${esc(f.nome)}<div class="small muted">${esc(r.risoluzione)} · ${r.scontorno === 'BiRefNet' ? 'modello' : r.scontorno === 'nessuno' ? 'senza scontorno' : 'ripiego'}</div></td>
         <td>${r.dettaglio ? '<span class="chip acc">originale</span>' : r.sfondo_sostituito ? '<span class="chip ok">sostituito</span>' : '<span class="chip bad">no</span>'}</td>
         <td class="right mono">×${String(r.guadagno).replace('.', ',')}</td>
         <td class="small">${ritocchi(f, r)}</td>
@@ -440,7 +482,7 @@
         fonteOra = (a2.annuncio || {}).fonte || 'manuale';
         const f = FONTI[fonteOra] || FONTI.manuale, ch = $('#t_fonte', el);
         if (ch) { ch.textContent = f[0]; ch.className = 'chip ' + f[1]; }
-        $('#t_stato', el).textContent = 'Modifiche salvate.';
+        const ts = $('#t_stato', el); if (ts) ts.textContent = 'Modifiche salvate.'; // il pannello può essere stato ridisegnato nel frattempo
         agg(['vendita']);
       } catch (e) { V.errore(e); }
     };
@@ -555,7 +597,7 @@
       <div id="ag-avvisi"></div>
       <p class="small muted" style="margin:8px 0 0">Nell'app Gemini valgono le regole sulla privacy del tuo account Google: lì carichi le tue foto tu.</p>
     </div>
-    <div id="ai-lista">${ai.map(x => `<div class="card">
+    <div id="ai-lista">${ai.map(x => `<div class="card" data-fermo="ai-${x.id}">
       <div class="spread"><h2 style="margin:0">${esc(String(x.vista).replace(/_/g, ' '))}</h2>
         <span class="chip ${{ approvata: 'ok', rifiutata: 'bad', errore: 'bad' }[x.stato] || 'warn'}">${esc(String(x.stato).replace(/_/g, ' '))}</span></div>
       ${(x.avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
@@ -605,18 +647,20 @@
     const sel = $('#ag-scelta', el), fileIn = $('#ag-file', el);
     if (!sel.value || (sel.selectedOptions[0] && sel.selectedOptions[0].disabled)) sel.value = 'manichino_' + (man || 'busto') + '_fronte';
     let kit = null, kitPer = null, destinazione = null;
+    // presi adesso: se il pannello viene ridisegnato mentre preparo, scrivo su questi (staccati) e non sul vuoto
+    const agN = $('#ag-n', el), agTesto = $('#ag-testo', el), agAvv = $('#ag-avvisi', el);
     const prepara = async () => {
       if (kit && kitPer === sel.value) return kit;
-      $('#ag-n', el).textContent = '(preparo…)';
+      agN.textContent = '(preparo…)';
       const per = sel.value;
       try {
         const k = await S.kitApp(id, per);
         if (per !== sel.value) return prepara(); // nel frattempo hai cambiato scelta: vale l'ultima
         kit = k; kitPer = per;
-        $('#ag-n', el).textContent = `(${kit.files.length} foto: ${kit.files.map(f => f.name).join(', ')})`;
-        $('#ag-testo', el).textContent = kit.prompt;
-        $('#ag-avvisi', el).innerHTML = kit.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
-      } catch (e) { if (per !== sel.value) return prepara(); kit = null; $('#ag-n', el).textContent = ''; V.errore(e); }
+        agN.textContent = `(${kit.files.length} foto: ${kit.files.map(f => f.name).join(', ')})`;
+        agTesto.textContent = kit.prompt;
+        agAvv.innerHTML = kit.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
+      } catch (e) { if (per !== sel.value) return prepara(); kit = null; agN.textContent = ''; if (agN.isConnected) V.errore(e); }
       return kit;
     };
     sel.onchange = () => { kit = null; prepara(); };
@@ -632,17 +676,18 @@
 
     // ---- tutte insieme, in una sola chat
     let kitS = null;
+    const asN = $('#as-n', el), asTesto = $('#as-testo', el), asPassi = $('#as-passi', el), asAvv = $('#as-avvisi', el);
     const preparaS = async () => {
       if (kitS) return kitS;
       try {
         kitS = await S.kitSessione(id);
         if (!V.vivo(t)) return kitS;
-        $('#as-n', el).textContent = `(${kitS.files.length} foto per ${kitS.piano.length} immagini: ${kitS.piano.map((x, i) => (i + 1) + ' ' + S.nomeSlot(x.chiave)).join(', ')})`;
-        $('#as-testo', el).textContent = kitS.prompt;
-        $('#as-passi', el).innerHTML = kitS.passi.map((p, i) => `<button class="btn ghost sm" type="button" data-passo="${i}">${icon('copy')} foto ${i + 1}</button>`).join('');
-        $$('[data-passo]', el).forEach(b => b.onclick = () => UI.copia(kitS.passi[+b.dataset.passo], b));
-        $('#as-avvisi', el).innerHTML = kitS.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
-      } catch (e) { kitS = null; if (V.vivo(t)) $('#as-n', el).textContent = '(' + e.message + ')'; }
+        asN.textContent = `(${kitS.files.length} foto per ${kitS.piano.length} immagini: ${kitS.piano.map((x, i) => (i + 1) + ' ' + S.nomeSlot(x.chiave)).join(', ')})`;
+        asTesto.textContent = kitS.prompt;
+        asPassi.innerHTML = kitS.passi.map((p, i) => `<button class="btn ghost sm" type="button" data-passo="${i}">${icon('copy')} foto ${i + 1}</button>`).join('');
+        $$('[data-passo]', asPassi).forEach(b => b.onclick = () => UI.copia(kitS.passi[+b.dataset.passo], b));
+        asAvv.innerHTML = kitS.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
+      } catch (e) { kitS = null; asN.textContent = '(' + e.message + ')'; }
       return kitS;
     };
     preparaS();

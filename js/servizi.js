@@ -313,12 +313,21 @@
   S.testoAutomatico = aid => S.aggiornaCalcoli(aid, a => { delete a.testo; });
   S.confermaTesto = aid => S.aggiornaCalcoli(aid, a => { if (a.testo) a.testo.firma = (a.annuncio || {}).firma; });
 
-  S.aggiornaCalcoli = async function (aid, modifica) {
-    const a = await S.articolo(aid); if (!a) return null;
-    if (modifica) modifica(a);
-    S.ricalcola(a, await S.cfg(), await S.vendite(), await S.foto(aid));
-    await S.salvaArticolo(a);
-    return a;
+  // Un salvataggio alla volta per articolo. Prima due salvataggi automatici vicini (es. le proposte di Gemini
+  // e la descrizione del capo per le immagini AI) leggevano la stessa copia e il secondo cancellava il primo.
+  const blocchi = new Map();
+  S.aggiornaCalcoli = function (aid, modifica) {
+    const k = String(aid), prima = blocchi.get(k) || Promise.resolve();
+    const p = prima.then(async () => {
+      const a = await S.articolo(aid); if (!a) return null;
+      if (modifica) modifica(a);
+      S.ricalcola(a, await S.cfg(), await S.vendite(), await S.foto(aid));
+      await S.salvaArticolo(a);
+      return a;
+    });
+    const fine = p.then(() => {}, () => {}); blocchi.set(k, fine);
+    fine.then(() => { if (blocchi.get(k) === fine) blocchi.delete(k); });
+    return p;
   };
 
   // ------------------------------------------------------------------ coda dei lavori (uno alla volta)

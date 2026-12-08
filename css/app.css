@@ -175,7 +175,7 @@ th,td{border-bottom:1px solid var(--line);padding:9px 8px;vertical-align:top}
 .comps td{padding:5px 4px}.comps input,.comps select{min-height:36px;padding:5px 8px;font-size:15px}
 .comps td.x{width:40px}
 .side-by{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.side-by img{width:100%;max-height:560px;object-fit:contain;background:var(--surface2);border:1px solid var(--line);border-radius:10px}
+.side-by img{width:100%;aspect-ratio:3/4;height:auto;max-height:560px;object-fit:contain;background:var(--surface2);border:1px solid var(--line);border-radius:10px}
 
 /* ---------- job, toast, tour */
 #jobbar{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:none;max-width:min(92vw,640px);padding:12px 18px;border-radius:12px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow);font-weight:550}
