@@ -241,6 +241,7 @@
           <td class="small">${gia ? `<span class="chip warn">già importata il ${esc(gia.data)}</span>` : '<span class="chip ok">nuova</span>'}</td></tr>`; }).join('')}
         </table></div>
         <label class="check" style="margin-top:12px"><input type="checkbox" id="imp-ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> <span>Fai leggere foto ed etichette a Gemini e compila i campi vuoti ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; i campi compilati restano "da controllare"</span>' : '<span class="small muted">· collega Gemini in Collegamenti</span>'}</span></label>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="imp-aiimg" ${cfg.gemini_api_key ? '' : 'disabled'}> <span>Crea anche le immagini AI (manichino e su di te) ${cfg.gemini_api_key ? '<span class="small muted">· a pagamento con la chiave API: si ferma quando finisce il credito del mese impostato in Collegamenti</span>' : ''}</span></label>
         <label class="check" style="margin-top:6px"><input type="checkbox" id="imp-testi" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> <span>Fai scrivere a Gemini anche titolo e descrizione ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; li rileggi prima di pubblicare</span>' : ''}</span></label>
         <div class="row" style="margin-top:12px"><button class="btn" type="button" id="imp-crea">${icon('check')} Crea le bozze</button><span class="small muted" id="imp-n"></span></div>
       </div>`;
@@ -255,6 +256,7 @@
           const r = await S.importaGruppi(scelti, {
             leggi: $('#imp-ai') && $('#imp-ai').checked,
             testi: $('#imp-testi') && $('#imp-testi').checked,
+            ai: $('#imp-aiimg') && $('#imp-aiimg').checked,
             dopo: () => { if (location.hash === '#/' || location.hash === '') V.ricarica(); },
             fine: ids => UI.toast(`Bozze pronte: ${ids.length}. Controlla foto e campi, poi aggiungi il prezzo.`),
           });
@@ -302,7 +304,8 @@
       <p class="small muted">Serve per prova virtuale, manichino, lettura etichette e screenshot. La chiave resta salvata solo in questo browser e viene inviata solo a Google.</p>
       <ol class="small" style="padding-left:20px;margin:8px 0 14px">
         <li>Apri <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio › API Keys</a> con il tuo account Google e crea una chiave.</li>
-        <li><b>Senza pagare</b>: con la chiave gratuita funzionano "Leggi foto ed etichette" e la lettura degli screenshot. Le <b>immagini</b> (prova virtuale, manichino, prova di generazione) invece si pagano sempre, perché Google non ha un piano gratuito per i modelli di immagini via API: se non vuoi spendere, non premere quei pulsanti.</li>
+        <li><b>Senza pagare</b>: con la chiave gratuita funzionano "Leggi foto ed etichette", i testi e la lettura degli screenshot. Le <b>immagini</b> (prova virtuale, manichino) via API invece si pagano sempre: Google non ha un piano gratuito per i modelli di immagini via API.</li>
+        <li><b>Con Google AI Pro</b>: l'abbonamento include ogni mese un credito Google Cloud (10 $) che vale anche per la Gemini API. In Google AI Studio premi "Claim Google Cloud Credits", collega la fatturazione (Google chiede una ricarica minima di 5 $ per poter usare i crediti) e crea la chiave nello stesso progetto. Poi scrivi qui sotto il credito mensile.</li>
         <li>Incolla qui la chiave e premi "Salva e verifica".</li>
       </ol>
       <label class="lab" for="g-key">Chiave API Gemini</label>
@@ -314,6 +317,10 @@
       <div class="grid g2" style="margin-top:12px">
         <div><label class="lab" for="g-mod">Modello per le immagini</label><select id="g-mod"></select></div>
         <div><label class="lab" for="g-res">Risoluzione</label><select id="g-res">${['1K', '2K', '4K'].map(r => `<option ${cfg.risoluzione_ai === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid g2" style="margin-top:12px">
+        <div>${V.numero('g-cred', 'Credito mensile per le immagini ($)', cfg.credito_mensile_usd || '', 'placeholder="10 con Google AI Pro"')}</div>
+        <div><label class="lab">Usato questo mese (stima)</label><p style="margin:8px 0 0"><b id="g-spesa">…</b> <span class="small muted">la cifra vera è in AI Studio</span></p></div>
       </div>
       <p class="small muted" style="margin-top:8px" id="g-costo">${costo !== null ? `Costo indicativo per immagine con questo modello: ${costo.toFixed(2).replace('.', ',')} $ (prezzi pubblicati da Google per Nano Banana Pro: 0,134 $ fino a 2K, 0,24 $ in 4K; verifica sul tuo conto Google).` : 'Costo per immagine di questo modello: da verificare sul listino Google.'}</p>
       <div class="row" style="margin-top:6px"><button class="btn sec sm" id="g-test" type="button" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Prova una generazione (1K, costa circa 0,13 $)</button></div>
@@ -378,6 +385,8 @@
     if ($('#g-del')) $('#g-del').onclick = async () => { if (await UI.conferma('Rimuovere la chiave?', 'Le funzioni AI si disattivano finché non ne inserisci una nuova.', 'Rimuovi', true)) { await salvaCfg(c => { c.gemini_api_key = ''; c.gemini_verifica = null; }); V.ricarica(); } };
     selMod.onchange = async () => { await salvaCfg(c => { c.modello_immagini = selMod.value; }); V.ricarica(); };
     $('#g-res').onchange = async e => { await salvaCfg(c => { c.risoluzione_ai = e.target.value; }); V.ricarica(); };
+    $('#g-cred').onchange = async e => { const v = Math.max(0, VS.num(e.target.value) || 0); await salvaCfg(c => { c.credito_mensile_usd = v; }); UI.toast(v ? `Credito mensile: ${v} $.` : 'Credito mensile tolto.'); };
+    S.spesaAI().then(v => { if (V.vivo(t) && $('#g-spesa')) $('#g-spesa').textContent = '≈ ' + v.toFixed(2).replace('.', ',') + ' $' + (cfg.credito_mensile_usd ? ' su ' + cfg.credito_mensile_usd + ' $' : ''); });
     $('#g-test').onclick = async () => {
       if (!await UI.conferma('Prova di generazione', 'Genero una stanza con parquet a 1K con il modello scelto. Costa circa 0,13 $ sul tuo conto Google.', 'Genera')) return;
       const out = $('#g-test-out'); out.innerHTML = '<p class="small muted">Genero… di solito 20-60 secondi.</p>';
@@ -590,6 +599,7 @@
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
         <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Immagini AI in un tocco: nella scheda "Immagini AI" premi "Crea tutte" (manichino e prova su di te, fronte, lato e retro). Con Google AI Pro scrivi in Collegamenti il credito mensile: l'app tiene il conto di quanto usi.</li>
         <li>Ordine delle foto: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Vinted accetta fino a 20 foto. Con la stella scegli tu la copertina.</li>
         <li>Foto girate: l'app legge l'orientamento del telefono; con Gemini collegato controlla anche se una foto è di lato o capovolta. Puoi sempre girarla tu con il pulsante ${icon('rotate')} (ogni tocco = 90°).</li>
         <li>Foto storte di pochi gradi: si raddrizzano da sole solo se nella foto ci sono linee nette (pavimento, parete, porta, bordo del capo). I bordi vuoti vengono ritagliati.</li>

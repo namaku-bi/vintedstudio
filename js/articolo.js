@@ -467,7 +467,26 @@
     const usd = v => v === null ? 'da verificare' : '≈ ' + v.toFixed(2).replace('.', ',') + ' $';
     const man = VS.cat((a.campi || {}).categoria)[1], nome = Gemini.nomeModello(cfg.modello_immagini);
     const capo0 = st.lista.filter(f => f.tipo === 'sfondo').sort((x, y) => x.ordine - y.ordine)[0] || st.lista.find(f => f.tipo === 'originale');
+    const pi = await S.pianoAI(id), eur = v => v.toFixed(2).replace('.', ',');
+    const oltre = pi.credito && pi.costo !== null && pi.spesa + pi.costo > pi.credito;
+    const cosa = [pi.tipo ? `manichino ${pi.tipo}: fronte, lato, retro` : '', pi.viste.length ? `su di te: ${pi.viste.join(', ')}` : ''].filter(Boolean).join(' · ');
     el.innerHTML = `
+    ${a.ai_saltate ? `<div class="note warn"><span>${esc(a.ai_saltate)}.</span></div>` : ''}
+    <div class="card" data-tour="crea-tutte">
+      <div class="spread"><h2 style="margin:0">Crea tutte le immagini</h2>${pi.credito ? `<span class="chip ${pi.spesa >= pi.credito ? 'bad' : 'ok'}">questo mese ≈ ${eur(pi.spesa)} $ su ${pi.credito} $</span>` : ''}</div>
+      <p class="small muted" style="margin:6px 0 10px">Un solo tocco, direttamente con la tua chiave Gemini: ${cosa ? esc(cosa) : 'niente da creare (aggiungi le tue foto in Impostazioni o scegli una categoria con manichino)'}. Le immagini arrivano qui sotto da approvare, una per una.</p>
+      <div class="grid g2">
+        <div><label class="lab" for="ct-res">Qualità</label><select id="ct-res">
+          <option value="2K" ${pi.risoluzione === '2K' ? 'selected' : ''}>2K · alta qualità (consigliata, stesso prezzo dell'1K)</option>
+          <option value="4K" ${pi.risoluzione === '4K' ? 'selected' : ''}>4K · massima (costa circa l'80% in più)</option>
+          ${pi.risoluzione === '1K' ? '<option value="1K" selected>1K</option>' : ''}</select></div>
+        <div><label class="lab">Costo stimato</label><p style="margin:8px 0 0"><b>${pi.costo === null ? 'da verificare' : '≈ ' + eur(pi.costo) + ' $'}</b> <span class="small muted">per ${pi.n} immagini</span></p></div>
+      </div>
+      ${oltre ? `<div class="note small warn" style="margin-top:10px"><span>Supera il credito del mese: la parte in più la paghi dal saldo prepagato del tuo conto Google.</span></div>` : ''}
+      ${!pi.credito && cfg.gemini_api_key ? '<p class="small muted" style="margin:8px 0 0">Hai Google AI Pro? Scrivi il credito mensile in <a href="#/collegamenti">Collegamenti</a>: l\'app tiene il conto di quanto usi.</p>' : ''}
+      <button class="btn" type="button" id="ct-go" style="margin-top:12px" ${cfg.gemini_api_key && pi.n && pi.nCapo ? '' : 'disabled'}>${icon('spark')} Crea tutte (${pi.n})</button>
+    </div>
+
     <div class="note"><span><b>Queste non sono foto vere:</b> il modello ricostruisce te e il capo, e nessun modello garantisce al 100% volto, tatuaggi e vestibilità identici. Approva solo dopo il confronto. Quelle approvate vengono dichiarate nell'annuncio.</span></div>
     ${cfg.gemini_api_key ? '' : '<div class="note bad"><span>Gemini non è collegato. <a href="#/collegamenti">Collega il tuo account</a> per usare Nano Banana.</span></div>'}
     ${r.ok && cP !== null && cM !== null && r.equilibrato < cfg.soglia_valore_ai ? `<div class="note small"><span>Prezzo atteso ${VS.eur(r.equilibrato)}: le 6 immagini (3 su di te + 3 manichino) costano circa ${(cP + cM).toFixed(2).replace('.', ',')} $. Valuta se ne vale la pena.</span></div>` : ''}
@@ -527,6 +546,12 @@
     });
     $$('[data-st]', el).forEach(b => b.onclick = async () => { await S.statoAI(id, +b.dataset.id, b.dataset.st); agg(['ai', 'foto', 'annuncio', 'vendita']); });
     $$('[data-png]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.png); UI.scarica(f.blob, `${f.vista}.${/png/.test(f.blob.type) ? 'png' : 'jpg'}`); });
+    $('#ct-res', el).onchange = async e => { const c = await S.cfg(); c.risoluzione_ai = e.target.value; await S.salvaCfg(c); agg(['ai']); };
+    $('#ct-go', el).onclick = async () => {
+      if (oltre && !await UI.conferma('Superi il credito del mese', `Questo mese hai usato circa ${eur(pi.spesa)} $ su ${pi.credito} $: queste ${pi.n} immagini costano circa ${eur(pi.costo)} $. La parte in più la paga il saldo prepagato del tuo conto Google.`, 'Crea comunque')) return;
+      $('#ct-go', el).disabled = true;
+      S.creaTutto(id).then(() => agg(['ai', 'foto', 'annuncio', 'vendita'])).catch(e => { V.errore(e, 'Immagini AI'); agg(['ai']); });
+    };
     const prova = viste => S.prova(id, viste).then(() => agg(['ai'])).catch(e => V.errore(e, 'Prova virtuale'));
     const mani = (tipo, viste) => S.manichino(id, tipo, viste).then(() => agg(['ai'])).catch(e => V.errore(e, 'Manichino'));
     $('#ai-prova', el).onclick = () => { const v = $$('[data-v]', el).filter(c => c.checked).map(c => c.dataset.v); if (!v.length) { UI.toast('Scegli almeno una vista.', 'warn'); return; } prova(v); };

@@ -80,6 +80,18 @@ Vinted accetta al massimo 20 foto: l'app avvisa se sono di piu'.
 Con la stella su una foto scegli tu la copertina a mano.
 
 
+IMMAGINI AI IN UN TOCCO (Gemini con la tua chiave)
+- Scheda "Immagini AI" > "Crea tutte": manichino fronte/lato/retro e prova su di
+  te fronte/lato/retro, direttamente con la chiave API. Qualita' 2K (consigliata,
+  stesso prezzo dell'1K) o 4K.
+- Con Google AI Pro: l'abbonamento include un credito mensile Google Cloud (10 $)
+  utilizzabile per la Gemini API. In Google AI Studio: "Claim Google Cloud
+  Credits", collega la fatturazione (ricarica minima 5 $), crea la chiave nello
+  stesso progetto. In Collegamenti scrivi il credito mensile: l'app tiene il conto
+  stimato e, nelle importazioni, si ferma quando il credito del mese e' finito.
+- Importando una cartella puoi spuntare "Crea anche le immagini AI".
+
+
 3-ter) SFONDO E TESTI
 ---------------------
 - Sfondo: bianco di serie. In Impostazioni > Sfondo e luce puoi scegliere parquet

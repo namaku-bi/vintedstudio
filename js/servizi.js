@@ -3,7 +3,7 @@
   'use strict';
 
   const DEFAULT = {
-    gemini_api_key: '', modello_immagini: 'gemini-3-pro-image', modello_testo: '', risoluzione_ai: '4K',
+    gemini_api_key: '', modello_immagini: 'gemini-3-pro-image', modello_testo: '', risoluzione_ai: '2K', credito_mensile_usd: 0,
     soglia_valore_ai: 25, max_foto_capo_ai: 6, consenti_viste_senza_riferimento: false,
     manichino_misure: { busto: 96, vita: 74, fianchi: 104 },
     profilo: Object.assign({}, VS.PROFILO_DEFAULT),
@@ -462,9 +462,14 @@
     const pv = S.vistaAI(vista);
     return DB.add('foto', Object.assign({ articolo: aid, tipo: 'ai', vista, ordine: 1000 + (pv.manichino ? 0 : 10) + ORD_VISTE(pv.vista), nome: `ai_${vista}.png` }, rec));
   }
+  // spesa stimata del mese per le immagini via API (Google AI Pro include un credito mensile: qui si tiene il conto)
+  const mese = () => VS.oggi().slice(0, 7);
+  S.spesaAI = async () => +((await DB.get('config', 'spesa_ai_' + mese())) || 0);
+  async function registraSpesa(usd) { if (!(usd > 0)) return; const k = 'spesa_ai_' + mese(); await DB.put('config', Math.round(((await S.spesaAI()) + usd) * 1000) / 1000, k); }
   async function generaE(aid, vista, parti, cfg, signal, avvisi) {
     try {
       const r = await Gemini.generaImmagine(cfg, parti, '3:4', { signal });
+      await registraSpesa(Gemini.costo(cfg, 1, parti.filter(p => p.inlineData).length));
       const mini = await S.jpeg(r.blob, 900, 0.82), dim = await S.dimensioni(r.blob);
       await salvaAI(aid, vista, { stato: 'da_approvare', blob: r.blob, mini, modello: r.modello, nota: (r.testo || '').slice(0, 300), avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
       return true;
@@ -532,6 +537,34 @@
       UI.job.fine(fatte ? `Manichino: ${fatte} di ${viste.length} viste generate, da approvare.` : 'Manichino non generato: guarda il motivo nella scheda.', fatte > 0);
     } catch (e) { UI.job.fine(signal.aborted ? 'Annullato.' : e.message, false); if (!signal.aborted) throw e; }
   });
+
+  /** cosa verrebbe creato con "Crea tutte le immagini" e quanto costa, rispetto al credito del mese */
+  S.pianoAI = async function (aid) {
+    const cfg = await S.cfg(), rif = await S.rif(), a = await S.articolo(aid), lista = await S.foto(aid);
+    const tipo = VS.cat((a.campi || {}).categoria)[1] || null, capo = await fotoCapo(lista, cfg, a);
+    const viste = rif.fronte ? VISTE.filter(v => rif[v] || cfg.consenti_viste_senza_riferimento) : [];
+    const nRif = VISTE.filter(v => rif[v]).length, nCapo = capo.length;
+    const cM = tipo ? Gemini.costo(cfg, 3, nCapo + 1) : 0, cP = viste.length ? Gemini.costo(cfg, viste.length, nRif + nCapo + 1) : 0;
+    return { tipo, viste, nCapo, n: (tipo ? 3 : 0) + viste.length, costo: cM === null || cP === null ? null : Math.round((cM + cP) * 100) / 100,
+      spesa: await S.spesaAI(), credito: +cfg.credito_mensile_usd || 0, risoluzione: cfg.risoluzione_ai, chiave: !!cfg.gemini_api_key };
+  };
+  /** manichino (fronte, lato, retro) e prova su di te (le viste con la tua foto), in un colpo solo */
+  S.creaTutto = async function (aid, opz = {}) {
+    const p = await S.pianoAI(aid);
+    if (!p.chiave) throw new Error('Collega Gemini in Collegamenti.');
+    if (!p.nCapo) throw new Error('Nessuna foto del capo.');
+    if (!p.n) throw new Error('Niente da creare: aggiungi le tue foto in Impostazioni oppure scegli una categoria che prevede il manichino.');
+    if (opz.auto && p.credito && p.costo !== null && p.spesa + p.costo > p.credito) {
+      await S.aggiornaCalcoli(aid, a => { a.ai_saltate = `immagini AI non create: credito del mese esaurito (circa ${p.spesa.toFixed(2).replace('.', ',')} $ su ${p.credito} $)`; });
+      return Object.assign(p, { saltate: true });
+    }
+    const errori = [];
+    if (p.tipo) await S.manichino(aid, p.tipo, VISTE).catch(e => errori.push('manichino: ' + e.message));
+    if (p.viste.length) await S.prova(aid, p.viste).catch(e => errori.push('su di te: ' + e.message));
+    await S.aggiornaCalcoli(aid, a => { delete a.ai_saltate; });
+    if (errori.length && !opz.auto) throw new Error(errori.join(' · '));
+    return p;
+  };
 
   // ------------------------------------------------------------------ via gratuita: app Gemini usata a mano
   /** foto da allegare e istruzioni da incollare nell'app Gemini, per una vista ('fronte'|'lato'|'retro') o un manichino ('manichino_busto'...) */
@@ -689,6 +722,7 @@
         if (r && r.annullato) break;
         if (opz.leggi) await S.precompila(ids[i], { auto: true, prefisso: pre }).catch(() => {});
         if (opz.testi) await S.scriviTesti(ids[i], { prefisso: pre }).catch(() => {});
+        if (opz.ai) await S.creaTutto(ids[i], { auto: true, prefisso: pre }).catch(() => {});
         S.prenotati.delete(ids[i]);
         opz.dopo && opz.dopo(ids[i], i, ids.length);
       }

@@ -13,7 +13,8 @@
   const unici = a => a.filter((x, i) => x && a.indexOf(x) === i);
   const nomeModello = id => (MODELLI[id] || {}).nome || Object.keys(MODELLI).filter(k => (MODELLI[k].riserva || []).includes(id)).map(k => MODELLI[k].nome)[0] || id;
   // prezzi verificati (USD per immagine generata): Nano Banana Pro 0,134 $ fino a 2K, 0,24 $ in 4K
-  const COSTI = { 'gemini-3-pro-image': { '1K': 0.134, '2K': 0.134, '4K': 0.24 } };
+  // dollari per immagine, listino Gemini API (Standard): Nano Banana Pro 0,134 $ fino a 2K e 0,24 $ in 4K
+  const COSTI = { 'gemini-3-pro-image': { '1K': 0.134, '2K': 0.134, '4K': 0.24 }, 'gemini-nano-banana-2.1': { '1K': 0.0336, '2K': 0.0504, '4K': 0.1134 } };
 
   class ErroreAI extends Error {}
 
@@ -94,7 +95,7 @@
   async function generaImmagine(cfg, parti, aspetto = '3:4', opz = {}) {
     const mid = cfg.modello_immagini || 'gemini-3-pro-image';
     const modelli = [mid, ...((MODELLI[mid] || {}).riserva || [])];
-    const dati = await genera(cfg, modelli, parti, { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspetto, imageSize: opz.risoluzione || cfg.risoluzione_ai || '4K' } }, opz);
+    const dati = await genera(cfg, modelli, parti, { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspetto, imageSize: opz.risoluzione || cfg.risoluzione_ai || '2K' } }, opz);
     const { imm, testo } = estrai(dati);
     if (!imm.length) throw new ErroreAI('Il modello ha risposto senza immagine: ' + testo.slice(0, 200));
     return { blob: b64Blob(imm[imm.length - 1]), testo, modello: dati._modello };
@@ -135,7 +136,7 @@
 
   function costo(cfg, nOut, nIn) {
     const t = COSTI[cfg.modello_immagini]; if (!t) return null;
-    const o = t[cfg.risoluzione_ai || '4K']; if (o === undefined) return null;
+    const o = t[cfg.risoluzione_ai || '2K']; if (o === undefined) return null;
     return Math.round(nOut * (o + nIn * 0.0011) * 100) / 100;
   }
 
