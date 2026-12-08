@@ -392,7 +392,7 @@
     const ff = FRASI_FATTE.filter(f => tutto.includes(f)); if (ff.length) avvisi.push('Frasi fatte da evitare: ' + ff.join(', ') + '.');
     const marca = pulito(d.marca).toLowerCase();
     const altri = BRAND_NOTI.filter(b => b !== marca && !marca.includes(b) && new RegExp('(^|[^a-zà-ù])' + b.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&') + '($|[^a-zà-ù])', 'i').test(tutto));
-    if (altri.length) avvisi.push('Nomina brand diversi da quello del capo (' + altri.join(', ') + '): Vinted rimuove gli annunci con brand non pertinenti, toglili.');
+    if (altri.length) avvisi.push('Nomina brand diversi da quello del capo (' + altri.join(', ') + '): Vinted nasconde gli annunci che citano brand non collegati, toglili.');
     const pr = profilo || {}, misure = Object.values(d.misure || {}).concat([pr.altezza_cm, pr.busto_cm, pr.vita_cm, pr.fianchi_cm]).map(v => VS.num(v)).filter(v => v);
     const cm = [...x.matchAll(/(\d+(?:[.,]\d+)?)\s*cm/gi)].map(m => VS.num(m[1])).filter(v => v && !misure.includes(v));
     if (cm.length) avvisi.push('Misure non presenti nei dati del capo: ' + [...new Set(cm)].map(v => VS.n(v) + ' cm').join(', ') + '. Controlla che siano vere.');

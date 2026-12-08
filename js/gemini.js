@@ -261,7 +261,7 @@ ${JSON.stringify(fatti, null, 1)}
 REGOLE ASSOLUTE
 - Usa SOLO informazioni presenti nei DATI. Non inventare misure, tessuti, fodere, tasche, chiusure, difetti, provenienza, anni, storie personali o occasioni in cui è stato indossato.
 - Se una misura richiesta vale null scrivi il segnaposto [__ cm] al posto del numero. Se la taglia o la composizione mancano scrivi [DA COMPLETARE].
-- Nessun brand diverso da "marca" (nemmeno per confronto, "stile X" o tag): Vinted rimuove gli annunci con brand non pertinenti. Se marca è vuota non nominare brand.
+- Nessun brand diverso da "marca" (nemmeno per confronto, "stile X" o tag): Vinted nasconde gli annunci che citano brand non collegati. Se marca è vuota non nominare brand.
 - Vietate le frasi fatte e gli aggettivi vuoti: must-have, imperdibile, eleganza senza tempo, capo versatile, perfetto per ogni occasione, pezzo unico, bellissimo, stupendo, meraviglioso, favoloso, iconico, da non perdere, non fartelo scappare.
 - Niente emoji nel titolo; al massimo 2 emoji sobrie in tutta la descrizione (meglio nessuna). Niente maiuscolo urlato, niente punti esclamativi a raffica.
 - Non scrivere nulla sulle foto né sull'AI: la nota sulle foto la aggiungo io in fondo.

@@ -551,7 +551,7 @@
       ['Testi che vendono', `<ul class="check-list">
         <li><b>Titolo</b>: brand, tipo di capo, materiale o dettaglio, taglia, colore, condizione. Le prime parole contano di più. Niente emoji, massimo 80 caratteri.</li>
         <li><b>Descrizione</b>: in alto cosa è e come veste, poi scheda con misure in piano, condizioni oneste, abbinamenti e stagione, spedizione, e in fondo una riga di parole chiave. L'app resta entro 2.000 caratteri; se Vinted dovesse tagliare il testo, accorcia le parole chiave.</li>
-        <li><b>Parole chiave</b>: solo termini che descrivono davvero il capo e solo il suo brand. Nominare altri brand fa rimuovere l'annuncio.</li>
+        <li><b>Parole chiave</b>: solo termini che descrivono davvero il capo e solo il suo brand. Se citi altri brand, Vinted può nascondere l'annuncio.</li>
         <li>Niente frasi fatte ("imperdibile", "eleganza senza tempo", "bellissimo"): l'app le segnala in giallo.</li>
         <li>Se mancano misure trovi <code>[__ cm]</code>: misura il capo in piano e scrivi il numero, oppure completa la scheda Dati.</li></ul>`],
       ['Usarla sul telefono', `<p>Apri l'indirizzo del tuo sito (quello di Netlify) nel browser del telefono, poi:</p>
