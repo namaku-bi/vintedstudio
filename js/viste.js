@@ -192,17 +192,21 @@
       <div class="card" data-tour="imp-come"><h2>Come preparare le cartelle</h2>
         <pre class="out" style="font-size:13px">Vinted/
 ├─ maglione zara 5€/
-│   ├─ 1.jpg   ← la prima è la copertina
-│   ├─ 2.jpg
+│   ├─ 1_fronte.jpg     ← "1_" = copertina
+│   ├─ retro.jpg
+│   ├─ etichetta.jpg    ← resta originale
+│   ├─ misure_petto.jpg ← resta originale, in fondo
 │   └─ indossate/
 │       └─ io.jpg
 └─ gonna nera 3,50 euro/
-    ├─ foto.jpg
+    ├─ 1_gonna.jpg
     └─ ind_1.jpg   ← "ind…" = indossata</pre>
         <ul class="check-list small">
           <li>Una sottocartella per articolo. Il nome è il tuo promemoria; il <b>costo d'acquisto</b> scritto nel nome (5€, 3,50 euro, € 12) va nella bozza.</li>
           <li>Foto indossate: in una cartella <code>indossate</code> oppure con il nome che inizia per <code>ind</code>.</li>
+          <li>Copertina: il file che inizia con <code>1_</code> (per esempio <code>1_fronte.jpg</code>).</li>
           <li>Etichette e dettagli restano originali se il nome contiene <code>etichetta</code>, <code>cartellino</code>, <code>dettaglio</code> o <code>difetto</code> (anche come cartella); gli altri primi piani li riconosco da sola.</li>
+          <li>Foto delle misure (capo con il metro): nome o cartella con <code>misure</code> o <code>metro</code>. Restano originali e vanno in fondo.</li>
           <li>Dalla parola nel nome capisco la categoria (maglione, gonna, jeans…): puoi cambiarla qui sotto.</li>
           <li>Le cartelle già importate le riconosco e non le rifaccio.</li></ul></div>
       <div class="card" data-tour="imp-drive"><h2>Con Google Drive</h2>
@@ -231,7 +235,7 @@
         ${gruppi.map((g, i) => { const gia = fatte[g.chiave]; return `<tr>
           <td><input type="checkbox" data-g="${i}" ${gia ? '' : 'checked'} aria-label="importa ${esc(g.nome)}"></td>
           <td><b>${esc(g.titolo)}</b>${g.nome === radice ? '<div class="small muted">foto sciolte nella cartella scelta</div>' : ''}</td>
-          <td class="right nowrap">${g.capo.length}${g.indossate.length ? ` + ${g.indossate.length} indossate` : ''}${g.originali ? `<div class="small muted">${g.originali} etichett${g.originali === 1 ? 'a' : 'e'}/dettagli originali</div>` : ''}</td>
+          <td class="right nowrap">${g.capo.length}${g.indossate.length ? ` + ${g.indossate.length} indossate` : ''}${g.originali ? `<div class="small muted">${g.originali} etichett${g.originali === 1 ? 'a' : 'e'}/dettagli originali</div>` : ''}${g.misure ? `<div class="small muted">${g.misure} foto delle misure</div>` : ''}</td>
           <td class="right nowrap">${g.costo !== null ? VS.eur(g.costo) : '<span class="muted">–</span>'}</td>
           <td><select data-cat="${i}" aria-label="categoria">${V.opzioni(VS.CATEGORIE, g.categoria)}</select></td>
           <td class="small">${gia ? `<span class="chip warn">già importata il ${esc(gia.data)}</span>` : '<span class="chip ok">nuova</span>'}</td></tr>`; }).join('')}
@@ -586,6 +590,7 @@
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
         <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Ordine delle foto: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Vinted accetta fino a 20 foto. Con la stella scegli tu la copertina.</li>
         <li>Foto girate: l'app legge l'orientamento del telefono; con Gemini collegato controlla anche se una foto è di lato o capovolta. Puoi sempre girarla tu con il pulsante ${icon('rotate')} (ogni tocco = 90°).</li>
         <li>Foto storte di pochi gradi: si raddrizzano da sole solo se nella foto ci sono linee nette (pavimento, parete, porta, bordo del capo). I bordi vuoti vengono ritagliati.</li>
         <li>Colore fedele: la luce si regola sul bianco dello sfondo (lenzuolo, cartoncino, parete chiara), mai sul capo. Un capo nero resta nero.</li>

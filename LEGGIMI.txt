@@ -69,6 +69,17 @@ Foto di etichette e dettagli: metti nel nome "etichetta", "cartellino",
 piu' luminose e nitide. I primi piani li riconosce anche da sola.
 
 
+ORDINE DELLE FOTO NELLA BOZZA
+1. copertina: il file che inizia con "1_" (es. 1_fronte.jpg)
+2. manichino AI: fronte, lato, retro
+3. prova virtuale AI su di te: fronte, lato, retro
+4. altre foto del capo, poi le foto indossate vere
+5. etichette e dettagli
+6. misure: nome o cartella con "misure" o "metro" (restano originali)
+Vinted accetta al massimo 20 foto: l'app avvisa se sono di piu'.
+Con la stella su una foto scegli tu la copertina a mano.
+
+
 3-ter) SFONDO E TESTI
 ---------------------
 - Sfondo: bianco di serie. In Impostazioni > Sfondo e luce puoi scegliere parquet

@@ -129,7 +129,7 @@
       else if (r.pelucchi) bt.push(`<button class="btn ghost sm" type="button" data-fo="${sid}|pelucchi|false">lascia i pelucchi</button>`);
       return (righe.map(t => `<div>${t}</div>`).join('') || '<span class="muted">nessuno</span>') + (bt.length ? `<div class="row" style="gap:4px;margin-top:4px">${bt.join('')}</div>` : '');
     };
-    const etichetta = x => x.f.tipo === 'ai' ? x.tipo : originale(x) ? 'originale' : x.tipo === 'articolo' ? 'pronta' : x.tipo;
+    const etichetta = x => x.tipo === 'articolo' ? (x.n === 1 ? 'pronta' : 'capo') : x.tipo;
     const rep = st.lista.filter(f => (f.tipo === 'sfondo' || f.tipo === 'indossata') && f.report).sort((x, y) => (x.ordine - y.ordine));
     const avv = rep.filter(f => f.report.avvisi.length).length;
     el.innerHTML = `
@@ -140,7 +140,8 @@
     <div class="card">
       <div class="spread"><h2 style="margin:0">Foto finali, nell'ordine per Vinted</h2>
         <button class="btn sec sm" type="button" id="f-rifai" ${st.lista.some(f => f.tipo === 'originale' || f.tipo === 'indossata_orig') ? '' : 'disabled'}>${icon('refresh')} Rielabora tutte</button></div>
-      <p class="small muted">Il capo è quello vero: cambia solo lo sfondo. Etichette e dettagli da vicino restano originali. Tocca una foto per vederla grande; la stella la mette in copertina; ${icon('tag')} la lascia originale, ${icon('cut')} la scontorna.</p>
+      <p class="small muted">Ordine: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Il capo è quello vero: cambia solo lo sfondo. Etichette, dettagli e misure restano originali. Tocca una foto per vederla grande; la stella la mette in copertina; ${icon('tag')} la lascia originale, ${icon('cut')} la scontorna.</p>
+      ${ff.length > 20 ? `<div class="note warn" style="margin:8px 0"><span>Ci sono ${ff.length} foto, ma Vinted ne accetta al massimo 20: le ultime ${ff.length - 20} (di solito misure o etichette) resterebbero fuori. Togli qualche foto o qualche immagine AI.</span></div>` : ''}
       <div class="gal" data-tour="galleria">${ff.length ? ff.map(x => `<div class="ph">
         <img data-mini="${x.f.id}" alt="foto ${x.n}" loading="lazy">
         <span class="n">${x.n}${x.n === 1 ? ' · copertina' : ''}</span>
@@ -462,14 +463,14 @@
     const ai = st.lista.filter(f => f.tipo === 'ai').sort((x, y) => x.ordine - y.ordine);
     const nCapo = Math.min(st.lista.filter(f => f.tipo === 'sfondo').length || st.lista.filter(f => f.tipo === 'originale').length, +cfg.max_foto_capo_ai || 6);
     const nRif = S.VISTE.filter(v => rif[v]).length;
-    const cP = Gemini.costo(cfg, 3, nRif + nCapo + 1), cM = Gemini.costo(cfg, 1, nCapo + 1);
+    const cP = Gemini.costo(cfg, 3, nRif + nCapo + 1), cM = Gemini.costo(cfg, 3, nCapo + 1);
     const usd = v => v === null ? 'da verificare' : '≈ ' + v.toFixed(2).replace('.', ',') + ' $';
     const man = VS.cat((a.campi || {}).categoria)[1], nome = Gemini.nomeModello(cfg.modello_immagini);
     const capo0 = st.lista.filter(f => f.tipo === 'sfondo').sort((x, y) => x.ordine - y.ordine)[0] || st.lista.find(f => f.tipo === 'originale');
     el.innerHTML = `
     <div class="note"><span><b>Queste non sono foto vere:</b> il modello ricostruisce te e il capo, e nessun modello garantisce al 100% volto, tatuaggi e vestibilità identici. Approva solo dopo il confronto. Quelle approvate vengono dichiarate nell'annuncio.</span></div>
     ${cfg.gemini_api_key ? '' : '<div class="note bad"><span>Gemini non è collegato. <a href="#/collegamenti">Collega il tuo account</a> per usare Nano Banana.</span></div>'}
-    ${r.ok && cP !== null && cM !== null && r.equilibrato < cfg.soglia_valore_ai ? `<div class="note small"><span>Prezzo atteso ${VS.eur(r.equilibrato)}: le 4 immagini costano circa ${(cP + cM).toFixed(2).replace('.', ',')} $. Valuta se ne vale la pena.</span></div>` : ''}
+    ${r.ok && cP !== null && cM !== null && r.equilibrato < cfg.soglia_valore_ai ? `<div class="note small"><span>Prezzo atteso ${VS.eur(r.equilibrato)}: le 6 immagini (3 su di te + 3 manichino) costano circa ${(cP + cM).toFixed(2).replace('.', ',')} $. Valuta se ne vale la pena.</span></div>` : ''}
     <div class="grid g2">
       <div class="card" data-tour="prova"><h2>Prova virtuale su di te</h2>
         <div class="row">${S.VISTE.map(v => `<label class="check"><input type="checkbox" data-v="${v}" ${rif[v] ? 'checked' : ''}> ${v}${rif[v] ? '' : ' <span class="chip bad">manca la tua foto</span>'}</label>`).join('')}</div>
@@ -479,15 +480,16 @@
       <div class="card" data-tour="manichino"><h2>Manichino bianco formoso</h2>
         <label class="lab" for="ai-tipo">Tipo</label>
         <select id="ai-tipo"><option value="">automatico (${man || 'non previsto per questa categoria'})</option><option value="intero">intero</option><option value="busto">busto</option><option value="testa">testa</option></select>
-        <p class="small muted" style="margin-top:10px">${esc(nome)} · costo stimato ${usd(cM)}</p>
-        <button class="btn" type="button" id="ai-man" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Genera manichino</button></div>
+        <div class="row" style="margin-top:10px">${S.VISTE.map(v => `<label class="check"><input type="checkbox" data-mvista="${v}" checked> ${v}</label>`).join('')}</div>
+        <p class="small muted" style="margin-top:6px">${esc(nome)} · 3 viste · costo stimato ${usd(cM)}</p>
+        <button class="btn" type="button" id="ai-man" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Genera il manichino</button></div>
     </div>
     <div class="card" data-tour="app-gemini">
       <div class="spread"><h2 style="margin:0">Gratis con l'app Gemini (a mano)</h2><span class="chip ok">0 €</span></div>
       <p class="small muted">Nessun costo: generi tu l'immagine nell'app Gemini con il tuo account Google e poi la importi qui, dove la approvi come le altre. Di solito la qualità è più bassa (spesso 1K) e Google decide i limiti giornalieri.</p>
       <label class="lab" for="ag-scelta">Cosa vuoi generare</label>
-      <select id="ag-scelta">${S.VISTE.map(v => `<option value="${v}" ${!rif[v] && !cfg.consenti_viste_senza_riferimento ? 'disabled' : ''}>su di te · ${v}${rif[v] ? '' : ' (manca la tua foto)'}</option>`).join('')}
-        ${['busto', 'intero', 'testa'].map(t => `<option value="manichino_${t}" ${t === man ? 'selected' : ''}>manichino · ${t}${t === man ? ' (consigliato)' : ''}</option>`).join('')}</select>
+      <select id="ag-scelta"><optgroup label="Su di te">${S.VISTE.map(v => `<option value="${v}" ${!rif[v] && !cfg.consenti_viste_senza_riferimento ? 'disabled' : ''}>su di te · ${v}${rif[v] ? '' : ' (manca la tua foto)'}</option>`).join('')}</optgroup>
+        ${['busto', 'intero', 'testa'].map(t => `<optgroup label="Manichino ${t}${t === man ? ' (consigliato)' : ''}">${S.VISTE.map(v => `<option value="manichino_${t}_${v}" ${t === man && v === 'fronte' ? 'selected' : ''}>manichino ${t} · ${v}</option>`).join('')}</optgroup>`).join('')}</select>
       <ol class="check-list" style="margin-top:12px">
         <li><b>Salva le foto da allegare</b> <span class="small muted" id="ag-n"></span>
           <div class="row" style="margin-top:6px"><button class="btn sec sm" type="button" id="ag-share">${icon('share')} Salva / condividi le foto</button>
@@ -526,14 +528,14 @@
     $$('[data-st]', el).forEach(b => b.onclick = async () => { await S.statoAI(id, +b.dataset.id, b.dataset.st); agg(['ai', 'foto', 'annuncio', 'vendita']); });
     $$('[data-png]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.png); UI.scarica(f.blob, `${f.vista}.${/png/.test(f.blob.type) ? 'png' : 'jpg'}`); });
     const prova = viste => S.prova(id, viste).then(() => agg(['ai'])).catch(e => V.errore(e, 'Prova virtuale'));
-    const mani = tipo => S.manichino(id, tipo).then(() => agg(['ai'])).catch(e => V.errore(e, 'Manichino'));
+    const mani = (tipo, viste) => S.manichino(id, tipo, viste).then(() => agg(['ai'])).catch(e => V.errore(e, 'Manichino'));
     $('#ai-prova', el).onclick = () => { const v = $$('[data-v]', el).filter(c => c.checked).map(c => c.dataset.v); if (!v.length) { UI.toast('Scegli almeno una vista.', 'warn'); return; } prova(v); };
-    $('#ai-man', el).onclick = () => mani($('#ai-tipo', el).value || null);
-    $$('[data-rigen]', el).forEach(b => b.onclick = () => { const v = b.dataset.rigen; v.startsWith('manichino_') ? mani(v.slice(10)) : prova([v]); });
+    $('#ai-man', el).onclick = () => { const v = $$('[data-mvista]', el).filter(c => c.checked).map(c => c.dataset.mvista); if (!v.length) { UI.toast('Scegli almeno una vista.', 'warn'); return; } mani($('#ai-tipo', el).value || null, v); };
+    $$('[data-rigen]', el).forEach(b => b.onclick = () => { const v = b.dataset.rigen, pv = S.vistaAI(v); pv.manichino ? mani(pv.tipo, [pv.vista]) : prova([v]); });
 
     // via gratuita con l'app Gemini
     const sel = $('#ag-scelta', el), fileIn = $('#ag-file', el);
-    if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = 'manichino_' + (man || 'busto');
+    if (!sel.value || (sel.selectedOptions[0] && sel.selectedOptions[0].disabled)) sel.value = 'manichino_' + (man || 'busto') + '_fronte';
     let kit = null, kitPer = null, destinazione = null;
     const prepara = async () => {
       if (kit && kitPer === sel.value) return kit;

@@ -107,26 +107,58 @@
     const errori = [], nuovi = [];
     for (const file of files) {
       try {
-        const mini = await S.jpeg(file, 600, 0.8), dim = await S.dimensioni(file);
-        const id = await DB.add('foto', { articolo: aid, tipo, nome: file.name || 'foto.jpg', blob: file.slice(0, file.size, file.type), mini, ordine: ++base, w: dim.w, h: dim.h, trattamento: file._trattamento || 'auto' });
+        const mini = await S.jpeg(file, 600, 0.8), dim = await S.dimensioni(file), nome = file.name || 'foto.jpg', capo = tipo === 'originale';
+        // foto delle misure (con il metro) ed etichette: restano originali, così metro e scritte si leggono
+        const misure = capo && !!(file._misure || MISURE.test(nome));
+        const trattamento = file._trattamento || (capo && (misure || ORIG.test(nome)) ? 'originale' : 'auto');
+        const rec = { articolo: aid, tipo, nome, blob: file.slice(0, file.size, file.type), mini, ordine: ++base, w: dim.w, h: dim.h, trattamento };
+        if (misure) rec.misure = true;
+        const id = await DB.add('foto', rec);
         nuovi.push(id);
       } catch (e) { errori.push(`${file.name}: ${e.message}`); }
     }
     return { nuovi, errori };
   };
 
-  /** foto da caricare su Vinted, nell'ordine: articolo su parquet (copertina prima), indossate vere, AI approvate */
+  const MISURE = /misur|(^|[^a-zà-ù])metr[oi]([^a-zà-ù]|$)/i; // foto del capo con il metro
+  const COPERTINA = /^0*1_/;                                     // "1_qualcosa.jpg" è sempre la copertina
+  S.eMisure = f => !!(f && (f.misure || MISURE.test(f.nome || '')));
+  S.eCopertina = f => !!(f && COPERTINA.test(f.nome || ''));
+  /** vista di un'immagine AI: 'fronte' | 'lato' | 'retro' (su di te) oppure 'manichino_<tipo>_<vista>' */
+  S.vistaAI = v => { const m = /^manichino_([a-z]+?)(?:_(fronte|lato|retro))?$/.exec(v || ''); return m ? { manichino: true, tipo: m[1], vista: m[2] || 'fronte' } : { manichino: false, vista: v }; };
+  const ORD_VISTE = v => { const i = VISTE.indexOf(v); return i < 0 ? 9 : i; };
+
+  /** foto da caricare su Vinted, nell'ordine scelto dalla venditrice:
+      copertina (file "1_…"), manichino AI fronte/lato/retro, prova virtuale AI fronte/lato/retro,
+      altre foto del capo, indossate vere, etichette e dettagli, misure. Vinted ne accetta al massimo 20. */
   S.fotoFinali = function (a, lista) {
-    const per = t => lista.filter(f => f.tipo === t).sort(perOrdine);
+    const perId = new Map(lista.map(f => [f.id, f])), fatte = new Set(lista.filter(f => f.sorgente).map(f => f.sorgente));
+    const voci = [];
+    for (const f of lista) {
+      if (f.tipo === 'sfondo') voci.push({ f, src: perId.get(f.sorgente) || f });
+      else if (f.tipo === 'originale' && !fatte.has(f.id)) voci.push({ f, src: f, grezza: true });
+    }
+    voci.sort((x, y) => perOrdine(x.src, y.src));
+    const G = { copertina: [], capo: [], etichette: [], misure: [] };
+    for (const x of voci) {
+      const det = x.grezza ? x.src.trattamento === 'originale' : !!(x.f.report && x.f.report.dettaglio);
+      G[S.eCopertina(x.src) ? 'copertina' : S.eMisure(x.src) ? 'misure' : det ? 'etichette' : 'capo'].push(x);
+    }
+    const nome = (x, t) => ({ f: x.f, tipo: x.grezza ? 'da elaborare' : t, grezza: !!x.grezza });
+    const ai = lista.filter(f => f.tipo === 'ai' && f.stato === 'approvata' && f.blob).map(f => ({ f, v: S.vistaAI(f.vista) }));
+    const perVista = (p, q) => ORD_VISTE(p.v.vista) - ORD_VISTE(q.v.vista);
+    const man = ai.filter(x => x.v.manichino).sort(perVista).map(x => ({ f: x.f, tipo: `manichino AI · ${x.v.vista}` }));
+    const prova = ai.filter(x => !x.v.manichino).sort(perVista).map(x => ({ f: x.f, tipo: `su di te AI · ${x.v.vista}` }));
+    const ind = lista.filter(f => f.tipo === 'indossata').sort(perOrdine).map(f => ({ f, tipo: 'indossata vera' }))
+      .concat(lista.filter(f => f.tipo === 'indossata_orig' && !fatte.has(f.id)).sort(perOrdine).map(f => ({ f, tipo: 'da elaborare', grezza: true })));
+    // senza un file "1_…", la copertina è la prima foto del capo (mai un'immagine AI)
+    const prima = G.copertina.length ? G.copertina.shift() : G.capo.length ? G.capo.shift() : null;
     let out = [
-      ...per('sfondo').map(f => ({ f, tipo: 'articolo' })),
-      ...per('indossata').map(f => ({ f, tipo: 'indossata vera' })),
-      ...per('ai').filter(f => f.stato === 'approvata' && f.blob).map(f => ({ f, tipo: 'AI (dichiarata)' })),
+      ...(prima ? [nome(prima, 'articolo')] : []), ...man, ...prova,
+      ...G.copertina.map(x => nome(x, 'articolo')), ...G.capo.map(x => nome(x, 'articolo')), ...ind,
+      ...G.etichette.map(x => nome(x, 'etichetta')), ...G.misure.map(x => nome(x, 'misure')),
     ];
-    // originali non ancora elaborate (per esempio aggiunte dopo): restano visibili e vengono segnalate
-    const fatte = new Set(lista.filter(f => f.sorgente).map(f => f.sorgente));
-    const mancanti = lista.filter(f => (f.tipo === 'originale' || f.tipo === 'indossata_orig') && !fatte.has(f.id)).sort(perOrdine);
-    out = out.concat(mancanti.map(f => ({ f, tipo: 'da elaborare', grezza: true })));
+    // copertina scelta a mano con la stella: vince sull'ordine automatico
     const k = out.findIndex(x => S.chiaveFoto(x.f) === a.copertina);
     if (k > 0) out.unshift(out.splice(k, 1)[0]);
     out.forEach((x, i) => { x.n = i + 1; });
@@ -418,14 +450,17 @@
   // ------------------------------------------------------------------ immagini AI (Gemini, il TUO account)
   const EN = { fronte: 'front', lato: 'side', retro: 'back' };
   async function fotoCapo(lista, cfg, a) {
-    let capo = lista.filter(f => f.tipo === 'sfondo').sort(perOrdine);
+    const perId = new Map(lista.map(f => [f.id, f]));
+    let capo = lista.filter(f => f.tipo === 'sfondo' && !(f.report && f.report.dettaglio) && !S.eMisure(perId.get(f.sorgente))).sort(perOrdine);
+    if (!capo.length) capo = lista.filter(f => f.tipo === 'sfondo').sort(perOrdine);
     if (!capo.length) capo = lista.filter(f => f.tipo === 'originale').sort(perOrdine);
     const k = capo.findIndex(f => S.chiaveFoto(f) === a.copertina); if (k > 0) capo.unshift(capo.splice(k, 1)[0]);
     return capo.slice(0, +cfg.max_foto_capo_ai || 6);
   }
   async function salvaAI(aid, vista, rec) {
     for (const v of await S.foto(aid)) if (v.tipo === 'ai' && v.vista === vista) await DB.del('foto', v.id);
-    return DB.add('foto', Object.assign({ articolo: aid, tipo: 'ai', vista, ordine: 1000 + (VISTE.indexOf(vista) + 1 || 9), nome: `ai_${vista}.png` }, rec));
+    const pv = S.vistaAI(vista);
+    return DB.add('foto', Object.assign({ articolo: aid, tipo: 'ai', vista, ordine: 1000 + (pv.manichino ? 0 : 10) + ORD_VISTE(pv.vista), nome: `ai_${vista}.png` }, rec));
   }
   async function generaE(aid, vista, parti, cfg, signal, avvisi) {
     try {
@@ -461,6 +496,7 @@
           }
           avvisi.push(`Tua foto "${vista}" mancante: corpo e tatuaggi di quel lato sono INVENTATI.`);
         }
+        if (vista === 'retro') avvisi.push(AVV_RETRO);
         UI.job.passo(`Nano Banana: vista ${vista} (${k + 1} di ${viste.length}) · di solito 30-90 secondi`, k / viste.length);
         const prompt = Gemini.promptProva(a.campi || {}, a.vestibilita, cfg.profilo, vista, ordine.length, capo.length, cfg.sfondo);
         if (await generaE(aid, vista, parti.concat([Gemini.parteTesto(prompt)]), cfg, signal, avvisi)) fatte++;
@@ -470,10 +506,13 @@
     } catch (e) { UI.job.fine(signal.aborted ? 'Annullato.' : e.message, false); if (!signal.aborted) throw e; }
   });
 
-  S.manichino = (aid, tipo) => S.inCoda(async () => {
+  const AVV_RETRO = 'Il retro del capo è ricostruito dalle tue foto: se nessuna foto mostra il retro del capo, quei dettagli sono inventati. Approvala solo se corrisponde al capo vero.';
+  /** manichino AI nelle viste indicate (di serie fronte, lato e retro); un tipo diverso sostituisce il manichino precedente */
+  S.manichino = (aid, tipo, viste) => S.inCoda(async () => {
     const cfg = await S.cfg(), a = await S.articolo(aid), lista = await S.foto(aid);
     tipo = tipo || VS.cat((a.campi || {}).categoria)[1];
     if (!tipo) throw new Error('Per questa categoria (scarpe, borse, altro) il manichino non è previsto: scegli il tipo a mano.');
+    viste = (viste && viste.length ? viste : VISTE).filter(v => VISTE.includes(v));
     const capo = await fotoCapo(lista, cfg, a);
     if (!capo.length) throw new Error('Nessuna foto del capo.');
     const signal = UI.job.inizia('Preparo le immagini per Gemini…', true);
@@ -481,12 +520,16 @@
       const parti = [];
       for (let j = 0; j < capo.length; j++) parti.push(Gemini.parteTesto(`Image ${j + 1}: garment photo.`), await Gemini.parteImmagine(capo[j].blob));
       parti.push(Gemini.parteTesto('Scene reference image (match this background, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
-      parti.push(Gemini.parteTesto(Gemini.promptManichino(a.campi || {}, a.vestibilita, tipo, capo.length, cfg.manichino_misure, cfg.sfondo)));
-      UI.job.passo('Nano Banana: manichino · di solito 30-90 secondi', 0.1);
-      for (const v of await S.foto(aid)) if (v.tipo === 'ai' && String(v.vista).startsWith('manichino')) await DB.del('foto', v.id);
-      const ok = await generaE(aid, 'manichino_' + tipo, parti, cfg, signal, []);
+      for (const v of await S.foto(aid)) { const pv = S.vistaAI(v.vista); if (v.tipo === 'ai' && pv.manichino && (pv.tipo !== tipo || v.vista === 'manichino_' + tipo)) await DB.del('foto', v.id); }
+      let fatte = 0;
+      for (let k = 0; k < viste.length; k++) {
+        const vista = viste[k];
+        UI.job.passo(`Nano Banana: manichino ${vista} (${k + 1} di ${viste.length}) · di solito 30-90 secondi`, k / viste.length);
+        const prompt = Gemini.promptManichino(a.campi || {}, a.vestibilita, tipo, capo.length, cfg.manichino_misure, cfg.sfondo, vista);
+        if (await generaE(aid, `manichino_${tipo}_${vista}`, parti.concat([Gemini.parteTesto(prompt)]), cfg, signal, vista === 'retro' ? [AVV_RETRO] : [])) fatte++;
+      }
       await S.aggiornaCalcoli(aid);
-      UI.job.fine(ok ? 'Manichino generato: da approvare.' : 'Manichino non generato: guarda il motivo nella scheda.', ok);
+      UI.job.fine(fatte ? `Manichino: ${fatte} di ${viste.length} viste generate, da approvare.` : 'Manichino non generato: guarda il motivo nella scheda.', fatte > 0);
     } catch (e) { UI.job.fine(signal.aborted ? 'Annullato.' : e.message, false); if (!signal.aborted) throw e; }
   });
 
@@ -500,8 +543,10 @@
     let nCapo = 0;
     const nomeCapo = () => `capo_${++nCapo}.jpg`;
     let prompt;
-    if (scelta.startsWith('manichino_')) {
-      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, scelta.slice(10), cfg.manichino_misure, cfg.sfondo);
+    const pv = S.vistaAI(scelta);
+    if (pv.manichino) {
+      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, pv.tipo, cfg.manichino_misure, cfg.sfondo, pv.vista);
+      if (pv.vista === 'retro') avvisi.push(AVV_RETRO);
     } else {
       if (!rif.fronte) throw new Error('Manca la tua foto frontale: aggiungila in Impostazioni › Le tue foto.');
       const persone = [rif[scelta] ? scelta : null, scelta !== 'fronte' ? 'fronte' : null].filter(Boolean);
@@ -516,7 +561,8 @@
   /** importa un'immagine generata a mano: va nell'elenco da approvare, come le altre */
   S.importaAI = async function (aid, scelta, file) {
     const mini = await S.jpeg(file, 900, 0.82), dim = await S.dimensioni(file);
-    if (scelta.startsWith('manichino_')) for (const v of await S.foto(aid)) if (v.tipo === 'ai' && String(v.vista).startsWith('manichino')) await DB.del('foto', v.id);
+    const pv = S.vistaAI(scelta);
+    if (pv.manichino) for (const v of await S.foto(aid)) { const q = S.vistaAI(v.vista); if (v.tipo === 'ai' && q.manichino && (q.tipo !== pv.tipo || v.vista === 'manichino_' + pv.tipo)) await DB.del('foto', v.id); }
     const avvisi = ['Generata a mano nell\'app Gemini: confrontala con molta attenzione (volto, ogni tatuaggio, corporatura, colore e difetti del capo) prima di approvarla.'];
     if (Math.max(dim.w, dim.h) < 1200) avvisi.push(`Risoluzione ${dim.w}×${dim.h}: su Vinted si vedrà meno nitida delle altre foto.`);
     const blob = file.slice(0, file.size, file.type || 'image/png');
@@ -603,7 +649,8 @@
       if (!gruppi.has(k)) gruppi.set(k, { chiave: k, nome, capo: [], indossate: [] });
       const g = gruppi.get(k);
       const ind = interni.some(d => IND_DIR.test(d)) || IND_FILE.test(nomeFile);
-      if (!ind && (ORIG.test(nomeFile) || interni.some(d => ORIG.test(d)))) { try { f._trattamento = 'originale'; } catch (e) {} g.originali = (g.originali || 0) + 1; }
+      if (!ind && (MISURE.test(nomeFile) || interni.some(d => MISURE.test(d)))) { try { f._misure = true; f._trattamento = 'originale'; } catch (e) {} g.misure = (g.misure || 0) + 1; }
+      else if (!ind && (ORIG.test(nomeFile) || interni.some(d => ORIG.test(d)))) { try { f._trattamento = 'originale'; } catch (e) {} g.originali = (g.originali || 0) + 1; }
       (ind ? g.indossate : g.capo).push(f);
     }
     const ord = (a, b) => percorso(a).localeCompare(percorso(b), 'it', { numeric: true });

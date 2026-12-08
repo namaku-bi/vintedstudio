@@ -180,13 +180,23 @@
     busto: 'a white matte female dress-form torso (from neck to upper thighs) with a curvy figure (full bust, defined waist, wide hips), on a slim stand, no head, no arms',
     testa: 'a white matte female mannequin head with neck and shoulders, smooth featureless face',
   };
-  function promptManichino(item, vest, tipo, nCapo, mm, sfondo) {
+  const INQ_MAN = {
+    fronte: 'FRAMING: front view, the whole mannequin and garment visible and centred, camera at mid height.',
+    lato: 'FRAMING: side view, a true 90-degree profile of the mannequin (its left side towards the camera), the whole mannequin and garment visible and centred, camera at mid height. Show sleeves, side seams and length exactly as in the garment photos.',
+    retro: 'FRAMING: back view, the mannequin seen from behind, the whole mannequin and garment visible and centred, camera at mid height. Reproduce the BACK of the garment only from the garment photos that show it. If no photo shows the back, keep the back plain and do NOT add prints, logos, pockets, zips or any detail you cannot see.',
+  };
+  const INQ_MAN_IT = {
+    fronte: 'INQUADRATURA: vista frontale, manichino e capo interi, visibili e centrati, fotocamera a metà altezza.',
+    lato: 'INQUADRATURA: vista di profilo, laterale vera a 90 gradi (il lato sinistro del manichino verso la fotocamera), manichino e capo interi e centrati, fotocamera a metà altezza. Maniche, cuciture laterali e lunghezza esattamente come nelle foto del capo.',
+    retro: 'INQUADRATURA: vista da dietro, il manichino visto di schiena, manichino e capo interi e centrati, fotocamera a metà altezza. Riproduci il RETRO del capo solo dalle foto che lo mostrano. Se nessuna foto mostra il retro, lascialo semplice e NON aggiungere stampe, loghi, tasche, zip o dettagli che non vedi.',
+  };
+  function promptManichino(item, vest, tipo, nCapo, mm, sfondo, vista) {
     return [
       'Create ONE photorealistic, honest product photo for a second-hand clothing listing.',
       `Put the garment from the garment images (images 1-${nCapo}) on ${MANICHINI[tipo]}.`,
       `Mannequin measurements: bust ${n(mm.busto)} cm, waist ${n(mm.vita)} cm, hips ${n(mm.fianchi)} cm. The garment must drape according to its real measurements on this mannequin (do not resize the garment to fit).`,
       '', bloccoCapo(item, vest), '',
-      'FRAMING: front view, the whole mannequin and garment visible and centred, camera at mid height.',
+      INQ_MAN[vista] || INQ_MAN.fronte,
       SCENA(sfondo), 'Output: a single portrait 3:4 photo. No people, no collage, no text.',
     ].join('\n');
   }
@@ -231,14 +241,14 @@
     busto: 'un busto da sartoria femminile bianco opaco (dal collo all\'inizio delle cosce), dalla figura formosa (seno pieno, vita definita, fianchi larghi), su un sostegno sottile, senza testa e senza braccia',
     testa: 'una testa da manichino femminile bianca opaca con collo e spalle, viso liscio senza lineamenti',
   };
-  function promptManichinoApp(item, vest, tipo, mm, sfondo) {
+  function promptManichinoApp(item, vest, tipo, mm, sfondo, vista) {
     return [
       'Crea UNA foto prodotto realistica e onesta per un annuncio di vestiti usati.',
       `Tra le immagini allegate ci sono alcune foto di un capo d'abbigliamento e ${STANZA_IT(sfondo)}.`,
       `Fai indossare il capo delle foto a ${MANICHINI_IT[tipo]}.`,
       `Misure del manichino: seno ${n(mm.busto)} cm, vita ${n(mm.vita)} cm, fianchi ${n(mm.fianchi)} cm. Il capo deve cadere secondo le sue misure reali su questo manichino (non ridimensionare il capo per farlo stare bene).`,
       '', bloccoCapoIt(item, vest), '',
-      'INQUADRATURA: vista frontale, manichino e capo interi, visibili e centrati, fotocamera a metà altezza.',
+      INQ_MAN_IT[vista] || INQ_MAN_IT.fronte,
       SCENA_IT(sfondo), 'Risultato: una sola foto verticale in formato 3:4. Niente persone, niente collage, niente testo. Rispondi solo con l\'immagine.',
     ].join('\n');
   }
