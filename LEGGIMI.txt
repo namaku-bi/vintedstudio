@@ -91,6 +91,15 @@ IMMAGINI AI CON L'APP GEMINI (gratis o con Google AI Pro), TUTTE INSIEME
    di creazione. Controlli, correggi se serve e importi. Poi le approvi.
 
 
+IMMAGINI AI FEDELI AL CAPO
+- Le istruzioni dicono a Gemini di COPIARE il capo dalle foto (il testo serve solo
+  a riconoscerlo) e di scrivere prima una riga con cosa vede: se la riga e'
+  sbagliata (per esempio parla di zip che il capo non ha), ferma tutto.
+- Con la chiave collegata, l'app descrive il capo dalle tue foto e mette quella
+  descrizione nelle istruzioni; poi confronta ogni immagine con il capo vero e
+  mostra un punteggio con le differenze. Sotto 60/100 non approvarla.
+
+
 IMMAGINI AI IN UN TOCCO (Gemini con la tua chiave)
 - Scheda "Immagini AI" > "Crea tutte": manichino fronte/lato/retro e prova su di
   te fronte/lato/retro, direttamente con la chiave API. Qualita' 2K (consigliata,

@@ -322,6 +322,7 @@
         <div>${V.numero('g-cred', 'Credito mensile per le immagini ($)', cfg.credito_mensile_usd || '', 'placeholder="10 con Google AI Pro"')}</div>
         <div><label class="lab">Usato questo mese (stima)</label><p style="margin:8px 0 0"><b id="g-spesa">…</b> <span class="small muted">la cifra vera è in AI Studio</span></p></div>
       </div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="g-fed" ${cfg.verifica_fedelta !== false ? 'checked' : ''}> <span>Controlla con Gemini che ogni immagine AI mostri davvero il capo delle tue foto <span class="small muted">· consigliato, gratis con la chiave; invia a Google copie piccole delle foto e dell'immagine</span></span></label>
       <p class="small muted" style="margin-top:8px" id="g-costo">${costo !== null ? `Costo indicativo per immagine con questo modello: ${costo.toFixed(2).replace('.', ',')} $ (prezzi pubblicati da Google per Nano Banana Pro: 0,134 $ fino a 2K, 0,24 $ in 4K; verifica sul tuo conto Google).` : 'Costo per immagine di questo modello: da verificare sul listino Google.'}</p>
       <div class="row" style="margin-top:6px"><button class="btn sec sm" id="g-test" type="button" ${cfg.gemini_api_key ? '' : 'disabled'}>${icon('spark')} Prova una generazione (1K, costa circa 0,13 $)</button></div>
       <div id="g-test-out" style="margin-top:10px"></div>
@@ -385,6 +386,7 @@
     if ($('#g-del')) $('#g-del').onclick = async () => { if (await UI.conferma('Rimuovere la chiave?', 'Le funzioni AI si disattivano finché non ne inserisci una nuova.', 'Rimuovi', true)) { await salvaCfg(c => { c.gemini_api_key = ''; c.gemini_verifica = null; }); V.ricarica(); } };
     selMod.onchange = async () => { await salvaCfg(c => { c.modello_immagini = selMod.value; }); V.ricarica(); };
     $('#g-res').onchange = async e => { await salvaCfg(c => { c.risoluzione_ai = e.target.value; }); V.ricarica(); };
+    $('#g-fed').onchange = e => salvaCfg(c => { c.verifica_fedelta = e.target.checked; });
     $('#g-cred').onchange = async e => { const v = Math.max(0, VS.num(e.target.value) || 0); await salvaCfg(c => { c.credito_mensile_usd = v; }); UI.toast(v ? `Credito mensile: ${v} $.` : 'Credito mensile tolto.'); };
     S.spesaAI().then(v => { if (V.vivo(t) && $('#g-spesa')) $('#g-spesa').textContent = '≈ ' + v.toFixed(2).replace('.', ',') + ' $' + (cfg.credito_mensile_usd ? ' su ' + cfg.credito_mensile_usd + ' $' : ''); });
     $('#g-test').onclick = async () => {
@@ -599,6 +601,7 @@
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
         <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Immagini AI fedeli: Gemini deve COPIARE il capo dalle foto. Prima di ogni immagine gli chiedo di scrivere una riga con cosa vede (collo, chiusure, maniche, tessuto): se quella riga è sbagliata, ferma tutto e allega di nuovo le foto del capo. Con la chiave collegata l'app confronta ogni immagine con il capo vero e ti avvisa se è diverso.</li>
         <li>Immagini AI gratis con l'app Gemini: nella scheda "Immagini AI" usa "Tutte insieme, in una sola chat". Salvi le foto da allegare, copi le istruzioni, in Gemini scrivi "avanti" dopo ogni immagine, poi le importi tutte insieme e controlli quale è quale.</li>
         <li>Immagini AI in un tocco: nella scheda "Immagini AI" premi "Crea tutte" (manichino e prova su di te, fronte, lato e retro). Con Google AI Pro scrivi in Collegamenti il credito mensile: l'app tiene il conto di quanto usi.</li>
         <li>Ordine delle foto: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Vinted accetta fino a 20 foto. Con la stella scegli tu la copertina.</li>

@@ -550,6 +550,8 @@
       <div class="spread"><h2 style="margin:0">${esc(String(x.vista).replace(/_/g, ' '))}</h2>
         <span class="chip ${{ approvata: 'ok', rifiutata: 'bad', errore: 'bad' }[x.stato] || 'warn'}">${esc(String(x.stato).replace(/_/g, ' '))}</span></div>
       ${(x.avvisi || []).map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('')}
+      ${x.fedelta ? `<div class="note small ${S.fedeltaBassa(x.fedelta) ? 'bad' : x.fedelta.punteggio >= 80 ? 'ok' : ''}" style="display:block"><b>Fedeltà al capo vero: ${x.fedelta.punteggio}/100</b>${x.fedelta.stesso ? '' : ' · secondo Gemini <b>non è lo stesso capo</b>'}${S.fedeltaBassa(x.fedelta) ? ' · non approvarla' : ''}
+        ${x.fedelta.differenze.length ? `<div>${x.fedelta.differenze.map(d => '• ' + esc(d)).join('<br>')}</div>` : ''}<div class="muted" style="margin-top:4px">È un controllo automatico, può sbagliare: decidi tu guardando il confronto.</div></div>` : ''}
       ${x.blob ? `<div class="side-by" style="margin-top:12px">
         <figure><figcaption>${x.manuale ? 'Importata' : 'Generata'} · ${x.w}×${x.h} · ${esc(x.modello || '')}</figcaption><img data-ai="${x.id}" alt="immagine generata"></figure>
         <figure><figcaption>Da confrontare</figcaption><img data-cf="${x.id}" alt="riferimento"></figure></div>
@@ -558,6 +560,7 @@
         ${x.stato !== 'approvata' ? `<button class="btn sm" type="button" data-st="approvata" data-id="${x.id}">${icon('check')} Approva</button>` : ''}
         ${x.stato !== 'rifiutata' ? `<button class="btn sec sm" type="button" data-st="rifiutata" data-id="${x.id}">Rifiuta</button>` : ''}
         <button class="btn ghost sm" type="button" data-png="${x.id}">${icon('download')} PNG</button>
+        ${cfg.gemini_api_key ? `<button class="btn ghost sm" type="button" data-fed="${x.id}">${icon('check')} ${x.fedelta ? 'Ricontrolla fedeltà' : 'Controlla fedeltà'}</button>` : ''}
         ${x.manuale ? `<button class="btn ghost sm" type="button" data-sost="${esc(x.vista)}">${icon('upload')} Sostituisci</button>` : `<button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Rigenera</button>`}</div>` : `<div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" data-rigen="${esc(x.vista)}">${icon('refresh')} Riprova</button></div>`}
     </div>`).join('')}</div>`;
     const perId = new Map(ai.map(f => [f.id, f]));
@@ -566,7 +569,16 @@
       const f = perId.get(+im.dataset.cf), b = rif[f.vista] || (capo0 && (capo0.mini || capo0.blob));
       if (b) { im.src = UI.url(b); im.onclick = () => UI.lightbox(UI.url(rif[f.vista] || capo0.blob)); } else im.replaceWith(Object.assign(document.createElement('p'), { className: 'muted small', textContent: 'nessun riferimento' }));
     });
-    $$('[data-st]', el).forEach(b => b.onclick = async () => { await S.statoAI(id, +b.dataset.id, b.dataset.st); agg(['ai', 'foto', 'annuncio', 'vendita']); });
+    $$('[data-st]', el).forEach(b => b.onclick = async () => {
+      const f = perId.get(+b.dataset.id);
+      if (b.dataset.st === 'approvata' && f && S.fedeltaBassa(f.fedelta) && !await UI.conferma('Approvarla lo stesso?', `Il controllo automatico dice che il capo è diverso da quello vero (${f.fedelta.punteggio}/100). Su Vinted le immagini devono mostrare il capo com'è davvero.`, 'Approva lo stesso', true)) return;
+      await S.statoAI(id, +b.dataset.id, b.dataset.st); agg(['ai', 'foto', 'annuncio', 'vendita']);
+    });
+    $$('[data-fed]', el).forEach(b => b.onclick = async () => {
+      b.disabled = true; UI.toast('Gemini confronta l\'immagine con il capo vero…');
+      try { const r = await S.verificaFedelta(id, +b.dataset.fed); if (!r) UI.toast('Controllo non riuscito: riprova più tardi.', 'warn'); agg(['ai']); }
+      catch (e) { b.disabled = false; V.errore(e, 'Controllo fedeltà'); }
+    });
     $$('[data-png]', el).forEach(b => b.onclick = () => { const f = perId.get(+b.dataset.png); UI.scarica(f.blob, `${f.vista}.${/png/.test(f.blob.type) ? 'png' : 'jpg'}`); });
     $('#ct-res', el).onchange = async e => { const c = await S.cfg(); c.risoluzione_ai = e.target.value; await S.salvaCfg(c); agg(['ai']); };
     $('#ct-go', el).onclick = async () => {

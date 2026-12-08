@@ -11,7 +11,7 @@
     seed_pavimento: 7, doghe_lato_corto: 7, colore_parquet: [201, 200, 197],
     luminosita_auto: true, bianco_obiettivo: 0.92, guadagno_min: 1.0, guadagno_max: 1.6, ev_manuale: 0,
     qualita_jpeg: 95, ombra_intensita: 0.30, distanza_parete: 0.10,
-    raddrizza: true, bilanciamento: 'prudente', togli_pelucchi: true, verso_ai: true,
+    raddrizza: true, bilanciamento: 'prudente', togli_pelucchi: true, verso_ai: true, verifica_fedelta: true,
     k_richiesto_incassato: 0.88, cuscinetto_offerte: 0.08, margine_minimo: 0.30, comparabili_minimi: 4, giorni_annuncio_vecchio: 30,
     fee_fisso: 0.70, fee_pct: 0.05, fee_soglia: 500, fee_pct_oltre: 0.02,
     dichiara_ai: true, gemini_verifica: null,
@@ -455,8 +455,46 @@
     if (!capo.length) capo = lista.filter(f => f.tipo === 'sfondo').sort(perOrdine);
     if (!capo.length) capo = lista.filter(f => f.tipo === 'originale').sort(perOrdine);
     const k = capo.findIndex(f => S.chiaveFoto(f) === a.copertina); if (k > 0) capo.unshift(capo.splice(k, 1)[0]);
+    // con lo scontorno di ripiego la sagoma può essere rovinata: all'AI va la foto originale
+    capo = capo.map(f => f.tipo === 'sfondo' && f.report && f.report.scontorno !== 'BiRefNet' && perId.get(f.sorgente) ? perId.get(f.sorgente) : f);
     return capo.slice(0, +cfg.max_foto_capo_ai || 6);
   }
+  /** descrizione oggettiva del capo VISTA nelle foto (Gemini testo, anche gratis): ancora le immagini AI al capo vero */
+  async function schedaVisiva(aid, cfg, a, capo) {
+    if (!cfg.gemini_api_key || !capo.length) return null;
+    const firma = capo.map(f => f.id).join(',');
+    if (a.scheda_visiva && a.scheda_visiva.firma === firma) return a.scheda_visiva;
+    try {
+      const parti = [];
+      for (const f of capo.slice(0, 4)) parti.push(await Gemini.parteImmagine(f.blob, 1024));
+      parti.push(Gemini.parteTesto(Gemini.PROMPT_SCHEDA));
+      const out = await Gemini.generaJSON(cfg, parti);
+      if (!out || !out.it) return null;
+      const sv = { it: String(out.it).slice(0, 500), en: String(out.en || out.it).slice(0, 500), firma, data: VS.oggi() };
+      await S.aggiornaCalcoli(aid, x => { x.scheda_visiva = sv; });
+      a.scheda_visiva = sv;
+      return sv;
+    } catch (e) { console.warn('scheda visiva non riuscita', e); return null; }
+  }
+  const conScheda = (campi, sv) => Object.assign({}, campi || {}, sv ? { _scheda_it: sv.it, _scheda_en: sv.en } : {});
+  /** Gemini (testo, anche gratis) confronta l'immagine AI con le foto vere del capo */
+  S.verificaFedelta = async function (aid, fotoId) {
+    const cfg = await S.cfg(); if (!cfg.gemini_api_key) return null;
+    const lista = await S.foto(aid), a = await S.articolo(aid), f = lista.find(x => x.id === fotoId);
+    if (!f || !f.blob) return null;
+    const capo = (await fotoCapo(lista, cfg, a)).slice(0, 3);
+    if (!capo.length) return null;
+    const parti = [];
+    for (const c of capo) { parti.push(Gemini.parteTesto('Foto vera del capo:')); parti.push(await Gemini.parteImmagine(c.blob, 1024)); }
+    parti.push(Gemini.parteTesto('Immagine generata:')); parti.push(await Gemini.parteImmagine(f.blob, 1024));
+    parti.push(Gemini.parteTesto(Gemini.PROMPT_FEDELTA));
+    const out = await Gemini.generaJSON(cfg, parti);
+    if (!out || out.punteggio === undefined) return null;
+    const fe = { stesso: out.stesso_capo !== false, punteggio: Math.max(0, Math.min(100, Math.round(+out.punteggio) || 0)), differenze: [].concat(out.differenze || []).map(String).slice(0, 6), data: VS.oggi() };
+    const g = await DB.get('foto', fotoId); if (g) { g.fedelta = fe; await DB.put('foto', g); }
+    return fe;
+  };
+  S.fedeltaBassa = fe => !!fe && (!fe.stesso || fe.punteggio < 60);
   async function salvaAI(aid, vista, rec) {
     for (const v of await S.foto(aid)) if (v.tipo === 'ai' && v.vista === vista) await DB.del('foto', v.id);
     const pv = S.vistaAI(vista);
@@ -471,7 +509,8 @@
       const r = await Gemini.generaImmagine(cfg, parti, '3:4', { signal });
       await registraSpesa(Gemini.costo(cfg, 1, parti.filter(p => p.inlineData).length));
       const mini = await S.jpeg(r.blob, 900, 0.82), dim = await S.dimensioni(r.blob);
-      await salvaAI(aid, vista, { stato: 'da_approvare', blob: r.blob, mini, modello: r.modello, nota: (r.testo || '').slice(0, 300), avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
+      const fid = await salvaAI(aid, vista, { stato: 'da_approvare', blob: r.blob, mini, modello: r.modello, nota: (r.testo || '').slice(0, 300), avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
+      if (cfg.verifica_fedelta !== false) { UI.job.passo('Gemini confronta l\'immagine con il capo vero…'); await S.verificaFedelta(aid, fid).catch(e => console.warn(e)); }
       return true;
     } catch (e) {
       if (signal && signal.aborted) throw e;
@@ -487,6 +526,8 @@
     if (!capo.length) throw new Error('Nessuna foto del capo.');
     const signal = UI.job.inizia('Preparo le immagini per Gemini…', true);
     try {
+      UI.job.passo('Gemini guarda le foto del capo…');
+      const sv = await schedaVisiva(aid, cfg, a, capo);
       const ordine = VISTE.filter(v => rif[v]), parti = [];
       for (let i = 0; i < ordine.length; i++) parti.push(Gemini.parteTesto(`Image ${i + 1}: person reference, ${EN[ordine[i]]} view.`), await Gemini.parteImmagine(rif[ordine[i]]));
       for (let j = 0; j < capo.length; j++) parti.push(Gemini.parteTesto(`Image ${ordine.length + j + 1}: garment photo.`), await Gemini.parteImmagine(capo[j].blob));
@@ -503,7 +544,7 @@
         }
         if (vista === 'retro') avvisi.push(AVV_RETRO);
         UI.job.passo(`Nano Banana: vista ${vista} (${k + 1} di ${viste.length}) · di solito 30-90 secondi`, k / viste.length);
-        const prompt = Gemini.promptProva(a.campi || {}, a.vestibilita, cfg.profilo, vista, ordine.length, capo.length, cfg.sfondo);
+        const prompt = Gemini.promptProva(conScheda(a.campi, sv), a.vestibilita, cfg.profilo, vista, ordine.length, capo.length, cfg.sfondo);
         if (await generaE(aid, vista, parti.concat([Gemini.parteTesto(prompt)]), cfg, signal, avvisi)) fatte++;
       }
       await S.aggiornaCalcoli(aid);
@@ -525,12 +566,14 @@
       const parti = [];
       for (let j = 0; j < capo.length; j++) parti.push(Gemini.parteTesto(`Image ${j + 1}: garment photo.`), await Gemini.parteImmagine(capo[j].blob));
       parti.push(Gemini.parteTesto('Scene reference image (match this background, floor and light):'), await Gemini.parteImmagine(await S.scena(cfg), 1536));
+      UI.job.passo('Gemini guarda le foto del capo…');
+      const sv = await schedaVisiva(aid, cfg, a, capo);
       for (const v of await S.foto(aid)) { const pv = S.vistaAI(v.vista); if (v.tipo === 'ai' && pv.manichino && (pv.tipo !== tipo || v.vista === 'manichino_' + tipo)) await DB.del('foto', v.id); }
       let fatte = 0;
       for (let k = 0; k < viste.length; k++) {
         const vista = viste[k];
         UI.job.passo(`Nano Banana: manichino ${vista} (${k + 1} di ${viste.length}) · di solito 30-90 secondi`, k / viste.length);
-        const prompt = Gemini.promptManichino(a.campi || {}, a.vestibilita, tipo, capo.length, cfg.manichino_misure, cfg.sfondo, vista);
+        const prompt = Gemini.promptManichino(conScheda(a.campi, sv), a.vestibilita, tipo, capo.length, cfg.manichino_misure, cfg.sfondo, vista);
         if (await generaE(aid, `manichino_${tipo}_${vista}`, parti.concat([Gemini.parteTesto(prompt)]), cfg, signal, vista === 'retro' ? [AVV_RETRO] : [])) fatte++;
       }
       await S.aggiornaCalcoli(aid);
@@ -577,15 +620,16 @@
     const nomeCapo = () => `capo_${++nCapo}.jpg`;
     let prompt;
     const pv = S.vistaAI(scelta);
+    const sv = await schedaVisiva(aid, cfg, a, capo);
     if (pv.manichino) {
-      prompt = Gemini.promptManichinoApp(a.campi || {}, a.vestibilita, pv.tipo, cfg.manichino_misure, cfg.sfondo, pv.vista);
+      prompt = Gemini.promptManichinoApp(conScheda(a.campi, sv), a.vestibilita, pv.tipo, cfg.manichino_misure, cfg.sfondo, pv.vista);
       if (pv.vista === 'retro') avvisi.push(AVV_RETRO);
     } else {
       if (!rif.fronte) throw new Error('Manca la tua foto frontale: aggiungila in Impostazioni › Le tue foto.');
       const persone = [rif[scelta] ? scelta : null, scelta !== 'fronte' ? 'fronte' : null].filter(Boolean);
       if (!rif[scelta]) avvisi.push(`Manca la tua foto "${scelta}": corpo e tatuaggi di quel lato verrebbero inventati.`);
       for (const v of persone) files.push(new File([await S.jpeg(rif[v], 2048, 0.92)], `tu_${v}.jpg`, { type: 'image/jpeg' }));
-      prompt = Gemini.promptProvaApp(a.campi || {}, a.vestibilita, cfg.profilo, scelta, cfg.sfondo);
+      prompt = Gemini.promptProvaApp(conScheda(a.campi, sv), a.vestibilita, cfg.profilo, scelta, cfg.sfondo);
     }
     for (const f of capo) files.push(new File([await S.jpeg(f.blob, 2048, 0.92)], nomeCapo(), { type: 'image/jpeg' }));
     files.push(new File([await S.scena(cfg)], cfg.sfondo === 'parquet' ? 'stanza_parquet.jpg' : 'studio_bianco.jpg', { type: 'image/jpeg' }));
@@ -612,7 +656,8 @@
     files.push(new File([await S.scena(cfg)], cfg.sfondo === 'parquet' ? 'stanza_parquet.jpg' : 'studio_bianco.jpg', { type: 'image/jpeg' }));
     if (rif.fronte) for (const v of VISTE) if (!rif[v] && !cfg.consenti_viste_senza_riferimento) avvisi.push(`Manca la tua foto "${v}": quella vista su di te non è in elenco (aggiungila in Impostazioni).`);
     if (piano.some(x => x.vista === 'retro')) avvisi.push(AVV_RETRO);
-    const p = Gemini.promptSessioneApp(a.campi || {}, a.vestibilita, cfg.profilo, piano, cfg.manichino_misure, cfg.sfondo);
+    const sv = await schedaVisiva(aid, cfg, a, capo);
+    const p = Gemini.promptSessioneApp(conScheda(a.campi, sv), a.vestibilita, cfg.profilo, piano, cfg.manichino_misure, cfg.sfondo);
     return { piano, files, avvisi, prompt: p.principale, passi: p.passi };
   };
   /** con la chiave Gemini (anche gratuita) riconosce quale immagine è quale; senza chiave restituisce null */
@@ -642,7 +687,9 @@
     const avvisi = ['Generata a mano nell\'app Gemini: confrontala con molta attenzione (volto, ogni tatuaggio, corporatura, colore e difetti del capo) prima di approvarla.'];
     if (Math.max(dim.w, dim.h) < 1200) avvisi.push(`Risoluzione ${dim.w}×${dim.h}: su Vinted si vedrà meno nitida delle altre foto.`);
     const blob = file.slice(0, file.size, file.type || 'image/png');
-    await salvaAI(aid, scelta, { stato: 'da_approvare', blob, mini, modello: 'app Gemini (a mano)', manuale: true, avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
+    const fid = await salvaAI(aid, scelta, { stato: 'da_approvare', blob, mini, modello: 'app Gemini (a mano)', manuale: true, avvisi, w: dim.w, h: dim.h, data: VS.oggi() });
+    const cfg = await S.cfg();
+    if (cfg.verifica_fedelta !== false) await S.verificaFedelta(aid, fid).catch(e => console.warn(e));
     return S.aggiornaCalcoli(aid);
   };
   S.zipFile = async files => { const z = new JSZip(); files.forEach((f, i) => z.file(`${i + 1}_${f.name}`, f)); return z.generateAsync({ type: 'blob', compression: 'STORE' }); };

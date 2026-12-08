@@ -151,12 +151,14 @@
   const SCENA = sf => sf === 'parquet' ? SCENA_PARQUET : SCENA_BIANCO;
   const n = v => (VS.n ? VS.n(v) : v);
 
+  // il capo si COPIA dalle foto: il testo serve solo a riconoscerlo (un testo come "maglioncino grigio Zara" da solo fa inventare un capo "tipico")
   function bloccoCapo(item, vest) {
-    const difetti = String(item.difetti || '').trim(), fit = vest && vest.en.length ? vest.en.join('; ') : '';
-    const r = ['GARMENT (reproduce faithfully from the garment photos):',
-      `- Item: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', brand ' + item.marca : ''}${item.colore ? ', colour ' + item.colore : ''}${item.taglia ? ', size label ' + item.taglia : ''}.`,
-      '- Keep EXACTLY the same colour, fabric texture, knit/weave, print, logo, buttons, zips, stitching, neckline, length and cut as in the garment photos. Do not redesign or improve it.',
-      '- Show its REAL condition, do not make it look new.' + (difetti ? ` Visible defects that must remain visible: ${difetti.replace(/\n+/g, '; ')}.` : '')];
+    const difetti = String(item.difetti || '').trim(), fit = vest && vest.en.length ? vest.en.join('; ') : '', sch = item._scheda_en;
+    const r = ['GARMENT: copy it EXACTLY from the garment photos. The photos are the only source of truth.',
+      '- It must be the very same garment as in the garment photos: same silhouette, collar/neckline type, closures (or no closures: never add zips, buttons, snaps or plackets that are not in the photos), sleeves and cuffs, hem, length, fabric and knit/weave texture, colour, print, logo and seams. Do not redesign it and do not replace it with a similar or more typical garment.'];
+    if (sch) r.push(`- What the garment photos show (checked description): ${sch}.`);
+    r.push(`- Text hint only, the photos win if anything differs: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', brand ' + item.marca : ''}${item.colore ? ', colour ' + item.colore : ''}${item.taglia ? ', size label ' + item.taglia : ''}.`);
+    r.push('- Show its REAL condition, do not make it look new.' + (difetti ? ` Visible defects that must remain visible: ${difetti.replace(/\n+/g, '; ')}.` : ''));
     if (fit) r.push(`- FIT computed from the real measurements (render it honestly, do NOT tailor the garment to flatter the body): ${fit}.`);
     return r.join('\n');
   }
@@ -214,17 +216,19 @@
     : 'SCENA (come nella foto dello studio vuoto): studio fotografico bianco senza stacchi (parete e pavimento bianchi, nessuno spigolo visibile), luce morbida e luminosa, ombra realistica sul pavimento sotto il soggetto. Niente oggetti, mobili, testo, loghi o filigrane. Aspetto di una vera foto, colori naturali, nessun filtro di bellezza.';
   const STANZA_IT = sf => sf === 'parquet' ? 'la foto di una stanza vuota con il parquet' : 'la foto di uno studio fotografico bianco vuoto';
   function bloccoCapoIt(item, vest) {
-    const difetti = String(item.difetti || '').trim(), fit = vest && vest.it && vest.it.length ? vest.it.join('; ') : '';
-    const r = ['CAPO (riproducilo fedelmente dalle foto del capo):',
-      `- Capo: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', marca ' + item.marca : ''}${item.colore ? ', colore ' + item.colore : ''}${item.taglia ? ', taglia in etichetta ' + item.taglia : ''}.`,
-      '- Stessi identici colore, tessuto, trama o maglia, stampa, logo, bottoni, zip, cuciture, scollo, lunghezza e taglio delle foto del capo. Non ridisegnarlo e non migliorarlo.',
-      '- Mostra le sue condizioni REALI, non farlo sembrare nuovo.' + (difetti ? ` Difetti che devono restare visibili: ${difetti.replace(/\n+/g, '; ')}.` : '')];
+    const difetti = String(item.difetti || '').trim(), fit = vest && vest.it && vest.it.length ? vest.it.join('; ') : '', sch = item._scheda_it;
+    const r = ['CAPO: copialo ESATTAMENTE dalle foto del capo. Le foto sono l\'unica fonte di verità.',
+      '- Deve essere proprio il capo delle foto: stessa forma, stesso collo o scollo, stesse chiusure (o nessuna chiusura: non aggiungere mai zip, bottoni, automatici o abbottonature che nelle foto non ci sono), stesse maniche e polsini, stesso orlo, stessa lunghezza, stesso tessuto e stessa lavorazione, stesso colore, stampa, logo e cuciture. Non ridisegnarlo e non sostituirlo con un capo simile o più "tipico".'];
+    if (sch) r.push(`- Cosa mostrano le foto del capo (descrizione controllata): ${sch}.`);
+    r.push(`- Solo come aiuto a riconoscerlo, le foto valgono di più se qualcosa non torna: ${item.tipo || VS.cat(item.categoria)[0]}${item.marca ? ', marca ' + item.marca : ''}${item.colore ? ', colore ' + item.colore : ''}${item.taglia ? ', taglia in etichetta ' + item.taglia : ''}.`);
+    r.push('- Mostra le sue condizioni REALI, non farlo sembrare nuovo.' + (difetti ? ` Difetti che devono restare visibili: ${difetti.replace(/\n+/g, '; ')}.` : ''));
     if (fit) r.push(`- VESTIBILITÀ calcolata dalle misure reali (rendila con onestà, NON adattare il capo per lusingare il corpo): ${fit}.`);
     return r.join('\n');
   }
+  const PRIMA_GUARDA = 'PRIMA di creare l\'immagine scrivi UNA riga con cosa vedi nelle foto del capo: tipo di capo, collo, chiusure (zip, bottoni o nessuna), maniche, orlo, tessuto, colore. Così controllo che tu stia copiando il capo giusto.';
   function promptProvaApp(item, vest, prof, vista, sfondo) {
     return [
-      'Crea UNA foto realistica e onesta per un annuncio di vestiti usati.',
+      'Crea UNA foto realistica e onesta per un annuncio di vestiti usati.', PRIMA_GUARDA,
       `Tra le immagini allegate ci sono: una o due foto di una donna vera, alcune foto di un capo d'abbigliamento e ${STANZA_IT(sfondo)}.`,
       `Mostra LA STESSA donna delle sue foto mentre indossa il capo delle foto del capo, nello stesso ambiente della ${STANZA_IT(sfondo).replace('la foto di ', 'foto di ')}.`,
       '', 'IDENTITÀ (la cosa più importante, va mantenuta esattamente):',
@@ -244,7 +248,7 @@
   };
   function promptManichinoApp(item, vest, tipo, mm, sfondo, vista) {
     return [
-      'Crea UNA foto prodotto realistica e onesta per un annuncio di vestiti usati.',
+      'Crea UNA foto prodotto realistica e onesta per un annuncio di vestiti usati.', PRIMA_GUARDA,
       `Tra le immagini allegate ci sono alcune foto di un capo d'abbigliamento e ${STANZA_IT(sfondo)}.`,
       `Fai indossare il capo delle foto a ${MANICHINI_IT[tipo]}.`,
       `Misure del manichino: seno ${n(mm.busto)} cm, vita ${n(mm.vita)} cm, fianchi ${n(mm.fianchi)} cm. Il capo deve cadere secondo le sue misure reali su questo manichino (non ridimensionare il capo per farlo stare bene).`,
@@ -274,7 +278,7 @@
     const principale = [
       `Devi creare ${N} foto realistiche e oneste per un annuncio di vestiti usati, UNA PER MESSAGGIO, nell'ordine dell'elenco qui sotto.`,
       `Tra le immagini allegate ci sono: ${allegati}.`,
-      `Crea SUBITO la foto 1. Poi fermati: ogni volta che scrivo "avanti" crea la foto successiva dell'elenco, senza fare domande. Se scrivo "rifai" rifai l'ultima, più fedele alle regole.`,
+      `PRIMA di tutto scrivi UNA riga con cosa vedi nelle foto del capo (tipo di capo, collo, chiusure: zip, bottoni o nessuna, maniche, orlo, tessuto, colore): così controllo che tu stia copiando il capo giusto. Poi crea SUBITO la foto 1 e fermati: ogni volta che scrivo "avanti" crea la foto successiva dell'elenco, senza fare domande. Se scrivo "rifai" rifai l'ultima, più fedele alle foto del capo.`,
       '', 'REGOLE PER TUTTE LE FOTO', bloccoCapoIt(item, vest), conPersona ? identitaIt(prof) : '', SCENA_IT(sfondo),
       "Ogni foto: una sola immagine verticale in formato 3:4. Niente collage, niente immagini affiancate, niente testo o scritte. Rispondi solo con l'immagine.",
       '', 'ELENCO DELLE FOTO', ...piano.map((x, i) => `${i + 1}. ${titolo(x)}: ${desc(x)}`),
@@ -282,6 +286,14 @@
     const passi = piano.map((x, i) => `Foto ${i + 1} di ${N}, ${titolo(x)}: ${desc(x)} Segui tutte le REGOLE PER TUTTE LE FOTO del primo messaggio. Una sola immagine verticale 3:4, niente testo.`);
     return { principale, passi };
   }
+  const PROMPT_SCHEDA = `Guarda SOLO le foto del capo qui sopra (ignora sfondo, persone, etichette in primo piano).
+Descrivi il capo in modo oggettivo e verificabile, massimo 50 parole: tipo di capo, collo o scollo, chiusure (zip, bottoni, automatici, oppure nessuna), maniche e polsini, orlo, lunghezza, tessuto e lavorazione (es. maglia fine, coste, felpa garzata, jeans), colore, stampe o loghi visibili, dettagli particolari.
+Non indovinare quello che non si vede: se una parte non è visibile, non nominarla.
+Rispondi solo con JSON: {"it": "descrizione in italiano", "en": "same description in English"}`;
+  const PROMPT_FEDELTA = `Le prime immagini sono foto VERE di un capo. L'ultima immagine è stata GENERATA da un modello AI per mostrare lo stesso capo (su un manichino o indossato).
+Il capo nell'immagine generata è lo STESSO capo delle foto vere? Confronta solo il capo: tipo, forma, collo o scollo, chiusure (zip, bottoni o nessuna), maniche e polsini, orlo, lunghezza, tessuto e lavorazione, colore, stampe, loghi, difetti visibili. Ignora sfondo, manichino, persona e posa.
+Sii severa: un capo "simile" non è lo stesso capo.
+Rispondi solo con JSON: {"stesso_capo": true, "punteggio": 0-100, "differenze": ["differenza breve in italiano"]}`;
   const PROMPT_RICONOSCI = `Per ciascuna immagine numerata qui sopra dimmi:
 - "soggetto": "manichino" se il capo è su un manichino, "persona" se lo indossa una persona, "altro" in tutti gli altri casi;
 - "vista": "fronte", "lato" o "retro" (di schiena), secondo come è ripreso il soggetto.
@@ -331,6 +343,6 @@ Le foto dall'alto di capi stesi contano come dritte se il collo o la vita è in 
 Se la foto è già dritta, oppure non sei sicura, rispondi 0 con "sicuro": false.
 Rispondi solo con JSON: {"foto":[{"n":1,"ruota":0,"sicuro":true}]} con "ruota" uguale a 0, 90, 180 o 270.`;
 
-  g.Gemini = { promptSessioneApp, PROMPT_RICONOSCI, PROMPT_VERSO, promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
+  g.Gemini = { PROMPT_SCHEDA, PROMPT_FEDELTA, promptSessioneApp, PROMPT_RICONOSCI, PROMPT_VERSO, promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
     promptProva, promptManichino, promptProvaApp, promptManichinoApp, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI, URL_APP: 'https://gemini.google.com/app' };
 })(self);
