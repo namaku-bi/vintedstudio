@@ -80,6 +80,17 @@ Vinted accetta al massimo 20 foto: l'app avvisa se sono di piu'.
 Con la stella su una foto scegli tu la copertina a mano.
 
 
+IMMAGINI AI CON L'APP GEMINI (gratis o con Google AI Pro), TUTTE INSIEME
+1. Scheda "Immagini AI" > "Tutte insieme, in una sola chat": "Salva / condividi le
+   foto" (le tue foto, quelle del capo e lo studio bianco) e "Copia istruzioni".
+2. In Gemini: nuova chat, allega tutte le foto, incolla, invia. Dopo ogni
+   immagine scrivi "avanti" (6 immagini: manichino fronte/lato/retro, poi su di
+   te fronte/lato/retro). Se Gemini si confonde, c'e' una frase per ogni foto.
+3. Salva le immagini e premi "Importa tutte" (o trascinale sul riquadro): con la
+   chiave Gemini l'app riconosce quale e' quale, altrimenti le mette nell'ordine
+   di creazione. Controlli, correggi se serve e importi. Poi le approvi.
+
+
 IMMAGINI AI IN UN TOCCO (Gemini con la tua chiave)
 - Scheda "Immagini AI" > "Crea tutte": manichino fronte/lato/retro e prova su di
   te fronte/lato/retro, direttamente con la chiave API. Qualita' 2K (consigliata,

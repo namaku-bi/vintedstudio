@@ -458,7 +458,7 @@
   };
 
   // ================================================================== IMMAGINI AI
-  V.paneAI = async function (el, { st, id, agg }) {
+  V.paneAI = async function (el, { st, id, t, agg }) {
     const a = st.a, cfg = st.cfg, rif = st.rif, r = a.prezzo || {};
     const ai = st.lista.filter(f => f.tipo === 'ai').sort((x, y) => x.ordine - y.ordine);
     const nCapo = Math.min(st.lista.filter(f => f.tipo === 'sfondo').length || st.lista.filter(f => f.tipo === 'originale').length, +cfg.max_foto_capo_ai || 6);
@@ -506,6 +506,28 @@
     <div class="card" data-tour="app-gemini">
       <div class="spread"><h2 style="margin:0">Gratis con l'app Gemini (a mano)</h2><span class="chip ok">0 €</span></div>
       <p class="small muted">Nessun costo: generi tu l'immagine nell'app Gemini con il tuo account Google e poi la importi qui, dove la approvi come le altre. Di solito la qualità è più bassa (spesso 1K) e Google decide i limiti giornalieri.</p>
+      <div class="drop-zona" id="as-zona">
+      <h3 style="margin-top:14px">Tutte insieme, in una sola chat <span class="chip ok">più veloce</span></h3>
+      <p class="small muted" style="margin:4px 0 8px">Allegati e istruzioni una volta sola; in Gemini scrivi <b>avanti</b> dopo ogni immagine. Poi le importi tutte in un colpo: l'app capisce quale è quale e tu controlli.</p>
+      <ol class="check-list">
+        <li><b>Salva le foto da allegare</b> <span class="small muted" id="as-n"></span>
+          <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="as-share">${icon('share')} Salva / condividi le foto</button>
+          <button class="btn ghost sm" type="button" id="as-zip">${icon('download')} Scarica .zip</button></div></li>
+        <li><b>Copia le istruzioni</b>
+          <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="as-copia">${icon('copy')} Copia istruzioni</button>
+          <button class="btn ghost sm" type="button" id="as-avanti">${icon('copy')} Copia "avanti"</button></div>
+          <details class="acc" style="margin-top:8px"><summary>Leggi le istruzioni · frasi di riserva per ogni foto</summary><div>
+            <pre class="out" id="as-testo" style="max-height:220px;overflow:auto"></pre>
+            <p class="small muted" style="margin:8px 0 4px">Se Gemini si confonde o salta una foto, incolla la frase di quella foto:</p>
+            <div id="as-passi" class="row" style="gap:6px"></div></div></details></li>
+        <li><b>In Gemini</b>: nuova chat, allega <b>tutte</b> le foto, incolla le istruzioni e invia. Dopo ogni immagine scrivi <b>avanti</b>. Salva ogni immagine sul telefono o sul computer (dall'immagine: scarica, oppure condividi › salva).
+          <div class="row" style="margin-top:6px"><a class="btn sec sm" href="${esc(Gemini.URL_APP)}" target="_blank" rel="noopener">${icon('ext')} Apri Gemini</a></div></li>
+        <li><b>Importa tutte le immagini</b> (anche trascinandole qui): ${cfg.gemini_api_key ? 'Gemini riconosce manichino e viste, tu confermi.' : 'scegline tante insieme, nell\'ordine in cui le hai create; poi controlli.'}
+          <div class="row" style="margin-top:6px"><label class="btn sm">${icon('upload')} Importa tutte<input type="file" accept="image/*" id="as-file" multiple hidden></label></div></li>
+      </ol>
+      <div id="as-avvisi"></div>
+      </div>
+      <h3 style="margin-top:16px">Una immagine alla volta</h3>
       <label class="lab" for="ag-scelta">Cosa vuoi generare</label>
       <select id="ag-scelta"><optgroup label="Su di te">${S.VISTE.map(v => `<option value="${v}" ${!rif[v] && !cfg.consenti_viste_senza_riferimento ? 'disabled' : ''}>su di te · ${v}${rif[v] ? '' : ' (manca la tua foto)'}</option>`).join('')}</optgroup>
         ${['busto', 'intero', 'testa'].map(t => `<optgroup label="Manichino ${t}${t === man ? ' (consigliato)' : ''}">${S.VISTE.map(v => `<option value="manichino_${t}_${v}" ${t === man && v === 'fronte' ? 'selected' : ''}>manichino ${t} · ${v}</option>`).join('')}</optgroup>`).join('')}</select>
@@ -586,6 +608,67 @@
     $('#ag-zip', el).onclick = async () => { const k = await prepara(); if (k) UI.scarica(await S.zipFile(k.files), `foto-per-gemini-${sel.value}.zip`); };
     $('#ag-copia', el).onclick = async () => { const k = await prepara(); if (k) UI.copia(k.prompt, $('#ag-copia', el)); };
     $$('[data-sost]', el).forEach(b => b.onclick = () => { destinazione = b.dataset.sost; fileIn.click(); });
+
+    // ---- tutte insieme, in una sola chat
+    let kitS = null;
+    const preparaS = async () => {
+      if (kitS) return kitS;
+      try {
+        kitS = await S.kitSessione(id);
+        if (!V.vivo(t)) return kitS;
+        $('#as-n', el).textContent = `(${kitS.files.length} foto per ${kitS.piano.length} immagini: ${kitS.piano.map((x, i) => (i + 1) + ' ' + S.nomeSlot(x.chiave)).join(', ')})`;
+        $('#as-testo', el).textContent = kitS.prompt;
+        $('#as-passi', el).innerHTML = kitS.passi.map((p, i) => `<button class="btn ghost sm" type="button" data-passo="${i}">${icon('copy')} foto ${i + 1}</button>`).join('');
+        $$('[data-passo]', el).forEach(b => b.onclick = () => UI.copia(kitS.passi[+b.dataset.passo], b));
+        $('#as-avvisi', el).innerHTML = kitS.avvisi.map(w => `<div class="note small"><span>${esc(w)}</span></div>`).join('');
+      } catch (e) { kitS = null; if (V.vivo(t)) $('#as-n', el).textContent = '(' + e.message + ')'; }
+      return kitS;
+    };
+    preparaS();
+    $('#as-share', el).onclick = async () => {
+      const k = await preparaS(); if (!k) return;
+      const r = await UI.condividi(k.files, 'Foto per Gemini');
+      if (r === 'no' || r.startsWith('errore')) { UI.toast('Questo browser non può condividere le foto: scarico lo .zip.', 'warn'); UI.scarica(await S.zipFile(k.files), 'foto-per-gemini-tutte.zip'); }
+    };
+    $('#as-zip', el).onclick = async () => { const k = await preparaS(); if (k) UI.scarica(await S.zipFile(k.files), 'foto-per-gemini-tutte.zip'); };
+    $('#as-copia', el).onclick = async () => { const k = await preparaS(); if (k) UI.copia(k.prompt, $('#as-copia', el)); };
+    $('#as-avanti', el).onclick = () => UI.copia('avanti', $('#as-avanti', el));
+    const importaTutte = async lista => {
+      const files = [...lista].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+      if (!files.length) return;
+      files.sort((p, q) => (p.lastModified - q.lastModified) || p.name.localeCompare(q.name, 'it', { numeric: true }));
+      const piano = await S.pianoApp(id);
+      if (!piano.length) { UI.toast('Niente da importare: non ci sono viste previste per questo articolo.', 'warn'); return; }
+      let scelte = null, da = 'ordine';
+      if (cfg.gemini_api_key) {
+        UI.toast('Gemini riconosce le immagini…');
+        try { scelte = await S.riconosciAI(files, piano); da = 'gemini'; } catch (e) { console.warn(e); }
+      }
+      // senza riconoscimento (o per quelle non riconosciute): nell'ordine di creazione
+      const usate = new Set((scelte || []).filter(Boolean)), liberi = piano.map(x => x.chiave).filter(k => !usate.has(k));
+      scelte = files.map((f, i) => (scelte && scelte[i]) || liberi.shift() || '');
+      const urls = files.map(f => URL.createObjectURL(f));
+      const opz = sel => `<option value="">non importare</option>` + piano.map(x => `<option value="${x.chiave}" ${x.chiave === sel ? 'selected' : ''}>${esc(S.nomeSlot(x.chiave))}</option>`).join('');
+      const pr = UI.finestra(`<h2>Quale immagine è quale?</h2>
+        <p class="small muted">${da === 'gemini' ? 'Le ha riconosciute Gemini: controlla e correggi se serve.' : 'Le ho messe nell\'ordine in cui le hai create: controlla e correggi se serve.'}</p>
+        <div class="assegna">${files.map((f, i) => `<figure><img src="${urls[i]}" alt="immagine ${i + 1}"><select data-ass="${i}" aria-label="posizione immagine ${i + 1}">${opz(scelte[i])}</select></figure>`).join('')}</div>`,
+        [{ t: 'Annulla', v: false, cls: 'ghost' }, { t: `Importa ${files.length === 1 ? "l'immagine" : 'le immagini'}`, v: true }]);
+      document.querySelectorAll('dialog.modal [data-ass]').forEach(s => s.onchange = () => { scelte[+s.dataset.ass] = s.value; });
+      const okk = await pr; urls.forEach(u => URL.revokeObjectURL(u));
+      if (!okk) return;
+      const dup = scelte.filter(Boolean).filter((k, i, a) => a.indexOf(k) !== i);
+      try {
+        const n = await S.importaTanteAI(id, files.map((f, i) => ({ file: f, chiave: scelte[i] })));
+        UI.toast(`${n} immagin${n === 1 ? 'e importata' : 'i importate'}${dup.length ? ' (per le posizioni doppie vale l\'ultima)' : ''}: confrontale e approva solo quelle fedeli.`);
+        agg(['ai', 'foto', 'annuncio', 'vendita']);
+      } catch (e) { V.errore(e, 'Importazione'); }
+    };
+    const fileS = $('#as-file', el);
+    fileS.onchange = () => { const l = [...fileS.files]; fileS.value = ''; importaTutte(l); };
+    const zona = $('#as-zona', el);
+    zona.addEventListener('dragover', e => { e.preventDefault(); zona.classList.add('su'); });
+    zona.addEventListener('dragleave', () => zona.classList.remove('su'));
+    zona.addEventListener('drop', e => { e.preventDefault(); zona.classList.remove('su'); importaTutte(e.dataTransfer.files); });
     fileIn.onchange = async () => {
       const f = fileIn.files[0], dove = destinazione || sel.value; destinazione = null; fileIn.value = '';
       if (!f) return;

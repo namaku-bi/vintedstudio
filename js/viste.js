@@ -599,6 +599,7 @@
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
         <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Immagini AI gratis con l'app Gemini: nella scheda "Immagini AI" usa "Tutte insieme, in una sola chat". Salvi le foto da allegare, copi le istruzioni, in Gemini scrivi "avanti" dopo ogni immagine, poi le importi tutte insieme e controlli quale è quale.</li>
         <li>Immagini AI in un tocco: nella scheda "Immagini AI" premi "Crea tutte" (manichino e prova su di te, fronte, lato e retro). Con Google AI Pro scrivi in Collegamenti il credito mensile: l'app tiene il conto di quanto usi.</li>
         <li>Ordine delle foto: copertina (il file che inizia con <code>1_</code>), manichino AI fronte/lato/retro, prova AI su di te fronte/lato/retro, altre foto del capo, indossate vere, etichette e dettagli, misure. Vinted accetta fino a 20 foto. Con la stella scegli tu la copertina.</li>
         <li>Foto girate: l'app legge l'orientamento del telefono; con Gemini collegato controlla anche se una foto è di lato o capovolta. Puoi sempre girarla tu con il pulsante ${icon('rotate')} (ogni tocco = 90°).</li>

@@ -591,6 +591,49 @@
     files.push(new File([await S.scena(cfg)], cfg.sfondo === 'parquet' ? 'stanza_parquet.jpg' : 'studio_bianco.jpg', { type: 'image/jpeg' }));
     return { prompt, files, avvisi };
   };
+  /** tutte le immagini in una sola chat dell'app Gemini: ordine, foto da allegare e istruzioni */
+  S.pianoApp = async function (aid) {
+    const cfg = await S.cfg(), rif = await S.rif(), a = await S.articolo(aid);
+    const tipo = VS.cat((a.campi || {}).categoria)[1] || null;
+    const piano = [];
+    if (tipo) VISTE.forEach(v => piano.push({ chiave: `manichino_${tipo}_${v}`, man: true, tipo, vista: v }));
+    if (rif.fronte) VISTE.filter(v => rif[v] || cfg.consenti_viste_senza_riferimento).forEach(v => piano.push({ chiave: v, man: false, vista: v }));
+    return piano;
+  };
+  S.nomeSlot = k => { const p = S.vistaAI(k); return `${p.manichino ? 'manichino' : 'su di te'} · ${p.vista}`; };
+  S.kitSessione = async function (aid) {
+    const cfg = await S.cfg(), rif = await S.rif(), a = await S.articolo(aid), lista = await S.foto(aid);
+    S.ricalcola(a, cfg, await S.vendite(), lista);
+    const piano = await S.pianoApp(aid), capo = (await fotoCapo(lista, cfg, a)).slice(0, 3), files = [], avvisi = [];
+    if (!capo.length) throw new Error('Nessuna foto del capo.');
+    if (!piano.length) throw new Error('Niente da creare: aggiungi le tue foto in Impostazioni oppure scegli una categoria che prevede il manichino.');
+    if (piano.some(x => !x.man)) for (const v of VISTE) if (rif[v]) files.push(new File([await S.jpeg(rif[v], 2048, 0.92)], `tu_${v}.jpg`, { type: 'image/jpeg' }));
+    let k = 0; for (const f of capo) files.push(new File([await S.jpeg(f.blob, 2048, 0.92)], `capo_${++k}.jpg`, { type: 'image/jpeg' }));
+    files.push(new File([await S.scena(cfg)], cfg.sfondo === 'parquet' ? 'stanza_parquet.jpg' : 'studio_bianco.jpg', { type: 'image/jpeg' }));
+    if (rif.fronte) for (const v of VISTE) if (!rif[v] && !cfg.consenti_viste_senza_riferimento) avvisi.push(`Manca la tua foto "${v}": quella vista su di te non è in elenco (aggiungila in Impostazioni).`);
+    if (piano.some(x => x.vista === 'retro')) avvisi.push(AVV_RETRO);
+    const p = Gemini.promptSessioneApp(a.campi || {}, a.vestibilita, cfg.profilo, piano, cfg.manichino_misure, cfg.sfondo);
+    return { piano, files, avvisi, prompt: p.principale, passi: p.passi };
+  };
+  /** con la chiave Gemini (anche gratuita) riconosce quale immagine è quale; senza chiave restituisce null */
+  S.riconosciAI = async function (files, piano) {
+    const cfg = await S.cfg(); if (!cfg.gemini_api_key || !files.length) return null;
+    const parti = [];
+    for (let i = 0; i < files.length; i++) { parti.push(Gemini.parteTesto(`Immagine ${i + 1}:`)); parti.push(await Gemini.parteImmagine(files[i], 512)); }
+    parti.push(Gemini.parteTesto(Gemini.PROMPT_RICONOSCI));
+    const out = await Gemini.generaJSON(cfg, parti), lista = (out && Array.isArray(out.immagini)) ? out.immagini : [];
+    const liberi = new Set(piano.map(x => x.chiave));
+    return files.map((f, i) => {
+      const r = lista.find(x => +x.n === i + 1) || {}, s = piano.find(x => liberi.has(x.chiave) && x.vista === r.vista && (r.soggetto === 'manichino' ? x.man : r.soggetto === 'persona' ? !x.man : false));
+      if (s) liberi.delete(s.chiave);
+      return s ? s.chiave : null;
+    });
+  };
+  /** importa più immagini insieme: [{ file, chiave }] */
+  S.importaTanteAI = async function (aid, voci) {
+    let n = 0; for (const v of voci) if (v.chiave) { await S.importaAI(aid, v.chiave, v.file); n++; }
+    return n;
+  };
   /** importa un'immagine generata a mano: va nell'elenco da approvare, come le altre */
   S.importaAI = async function (aid, scelta, file) {
     const mini = await S.jpeg(file, 900, 0.82), dim = await S.dimensioni(file);

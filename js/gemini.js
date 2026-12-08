@@ -254,6 +254,39 @@
     ].join('\n');
   }
 
+  // ------------------------------------------------------------- una sola chat nell'app Gemini per tutte le immagini
+  const VISTA_BREVE = { fronte: 'di fronte', lato: 'di profilo', retro: 'di schiena' };
+  function identitaIt(prof) {
+    return ['IDENTITÀ DELLA DONNA (la cosa più importante, va mantenuta esattamente in ogni foto):',
+      '- Stesso viso e lineamenti, stesso colore e grana della pelle, stessi capelli (colore, lunghezza, acconciatura), stessa corporatura, proporzioni e peso delle sue foto. Non snellire, non rimodellare, non abbellire, non levigare la pelle, non cambiare età né proporzioni.',
+      '- TATUAGGI: riproduci ogni tatuaggio visibile da quel punto di vista, nella stessa posizione, dimensione, disegno e colore. Non aggiungere tatuaggi e non toglierne. Se il capo copre una zona tatuata, semplicemente non si vede.',
+      `- Dati del corpo: altezza ${n(prof.altezza_cm || 163)} cm, peso ${n(prof.peso_kg || 59)} kg, taglia abituale ${prof.taglia || 'S/M'}.`,
+      "- Il resto dell'abbigliamento resta neutro e semplice, come nelle sue foto; scarpe neutre."].join('\n');
+  }
+  /** piano: [{ chiave, man, tipo, vista }] nell'ordine in cui vanno create */
+  function promptSessioneApp(item, vest, prof, piano, mm, sfondo) {
+    const N = piano.length, conPersona = piano.some(x => !x.man);
+    const desc = x => x.man
+      ? `il capo indossato da ${MANICHINI_IT[x.tipo]} (misure del manichino: seno ${n(mm.busto)} cm, vita ${n(mm.vita)} cm, fianchi ${n(mm.fianchi)} cm; il capo cade secondo le sue misure reali). ${INQ_MAN_IT[x.vista]}`
+      : `la STESSA donna delle sue foto che indossa il capo. ${VISTE_IT[x.vista]} Figura intera dalla testa ai piedi${x.vista === 'retro' ? ' (la testa si vede da dietro)' : ''}, fotocamera all'altezza del petto, posa naturale e rilassata.${x.vista === 'retro' ? ' Il retro del capo va ripreso solo dalle foto che lo mostrano: se nessuna lo mostra, lascialo semplice e non inventare dettagli.' : ''}`;
+    const titolo = x => `${x.man ? 'MANICHINO' : 'SU DI LEI'} ${VISTA_BREVE[x.vista]}`;
+    const allegati = [conPersona ? 'alcune foto di una donna vera (di fronte, di profilo, di schiena)' : '', "alcune foto di un capo d'abbigliamento", STANZA_IT(sfondo)].filter(Boolean).join(', ');
+    const principale = [
+      `Devi creare ${N} foto realistiche e oneste per un annuncio di vestiti usati, UNA PER MESSAGGIO, nell'ordine dell'elenco qui sotto.`,
+      `Tra le immagini allegate ci sono: ${allegati}.`,
+      `Crea SUBITO la foto 1. Poi fermati: ogni volta che scrivo "avanti" crea la foto successiva dell'elenco, senza fare domande. Se scrivo "rifai" rifai l'ultima, più fedele alle regole.`,
+      '', 'REGOLE PER TUTTE LE FOTO', bloccoCapoIt(item, vest), conPersona ? identitaIt(prof) : '', SCENA_IT(sfondo),
+      "Ogni foto: una sola immagine verticale in formato 3:4. Niente collage, niente immagini affiancate, niente testo o scritte. Rispondi solo con l'immagine.",
+      '', 'ELENCO DELLE FOTO', ...piano.map((x, i) => `${i + 1}. ${titolo(x)}: ${desc(x)}`),
+    ].join('\n').replace(/\n{3,}/g, '\n\n');
+    const passi = piano.map((x, i) => `Foto ${i + 1} di ${N}, ${titolo(x)}: ${desc(x)} Segui tutte le REGOLE PER TUTTE LE FOTO del primo messaggio. Una sola immagine verticale 3:4, niente testo.`);
+    return { principale, passi };
+  }
+  const PROMPT_RICONOSCI = `Per ciascuna immagine numerata qui sopra dimmi:
+- "soggetto": "manichino" se il capo è su un manichino, "persona" se lo indossa una persona, "altro" in tutti gli altri casi;
+- "vista": "fronte", "lato" o "retro" (di schiena), secondo come è ripreso il soggetto.
+Rispondi solo con JSON: {"immagini":[{"n":1,"soggetto":"manichino","vista":"fronte"}]}`;
+
   const PROMPT_ATTRIBUTI = `You see photos of ONE second-hand item (and maybe its labels).
 Return JSON with these keys: categoria (one of: top, camicie, maglioni, giacche, vestiti, gonne, pantaloni, jeans, shorts, tute, sciarpe, cappelli, fasce, scarpe, borse, altro), tipo (short Italian noun phrase, e.g. "maglione girocollo"), marca, modello, colore (Italian), taglia, materiale (exactly as written on the care label, Italian), difetti_visibili (Italian, list), stile (1-3 Italian keywords).
 STRICT RULES: use null for anything you cannot READ or SEE clearly. Never guess brand, size or material from style. Add a key "fonti" mapping each non-null field to "etichetta" or "foto".`;
@@ -298,6 +331,6 @@ Le foto dall'alto di capi stesi contano come dritte se il collo o la vita è in 
 Se la foto è già dritta, oppure non sei sicura, rispondi 0 con "sicuro": false.
 Rispondi solo con JSON: {"foto":[{"n":1,"ruota":0,"sicuro":true}]} con "ruota" uguale a 0, 90, 180 o 270.`;
 
-  g.Gemini = { PROMPT_VERSO, promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
+  g.Gemini = { promptSessioneApp, PROMPT_RICONOSCI, PROMPT_VERSO, promptTesti, MODELLI, COSTI, TESTO, nomeModello, ErroreAI, parteImmagine, parteTesto, generaImmagine, generaJSON, elencoModelli, prova, costo,
     promptProva, promptManichino, promptProvaApp, promptManichinoApp, PROMPT_ATTRIBUTI, PROMPT_COMPARABILI, URL_APP: 'https://gemini.google.com/app' };
 })(self);
