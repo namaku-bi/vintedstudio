@@ -823,10 +823,48 @@
   };
 
   // ------------------------------------------------------------------ pubblicazione e vendite
-  S.pubblicato = (aid, prezzo, data) => S.aggiornaCalcoli(aid, a => {
+  /** solo link di Vinted (www.vinted.it/items/…): altro testo viene scartato */
+  S.pulisciLink = function (l) {
+    l = String(l || '').trim(); if (!l) return '';
+    if (!/^https?:\/\//i.test(l)) l = 'https://' + l;
+    try { const u = new URL(l); return u.protocol === 'https:' && /(^|\.)vinted\.[a-z.]{2,}$/i.test(u.hostname) ? u.href : ''; } catch (e) { return ''; }
+  };
+  S.pubblicato = (aid, prezzo, data, link) => S.aggiornaCalcoli(aid, a => {
     a.stato = 'pubblicato'; a.prezzo_pubblicato = VS.num(prezzo) || (a.prezzo || {}).prezzo_pubblicazione || null;
     a.data_pubblicazione = /^\d{4}-\d{2}-\d{2}$/.test(data || '') ? data : VS.oggi();
+    if (link !== undefined) a.link_vinted = S.pulisciLink(link);
   });
+  S.rimettiInBozza = aid => S.aggiornaCalcoli(aid, a => { a.stato = 'bozza'; });
+  S.ritira = aid => S.aggiornaCalcoli(aid, a => { a.stato = 'ritirato'; a.data_ritiro = VS.oggi(); });
+  /** prezzo abbassato su Vinted: resta traccia per le statistiche */
+  S.ribasso = async function (aid, prezzo) {
+    const a = await S.articolo(aid), p = VS.num(prezzo);
+    if (!(p > 0)) throw new Error('Scrivi il nuovo prezzo.');
+    await DB.add('eventi', { articolo: aid, tipo: 'ribasso', data: VS.oggi(), da: a.prezzo_pubblicato || null, a: p });
+    return S.aggiornaCalcoli(aid, x => { x.prezzo_pubblicato = p; x.ultimo_ribasso = VS.oggi(); });
+  };
+  /** numeri letti dall'app Vinted (l'app non si collega a Vinted: li scrivi tu quando vuoi) */
+  S.monitor = (aid, dati) => S.aggiornaCalcoli(aid, a => {
+    for (const k of ['visite', 'preferiti']) if (k in dati) a[k] = dati[k] === '' || dati[k] === null ? null : Math.max(0, Math.round(VS.num(dati[k]) || 0));
+    if ('link' in dati) a.link_vinted = S.pulisciLink(dati.link);
+    a.monitor_data = VS.oggi();
+  });
+  /** situazione di un articolo pubblicato: giorni online, cosa fare, suggerimento */
+  S.statoMonitor = function (a) {
+    if (a.stato !== 'pubblicato' || !a.data_pubblicazione) return null;
+    const gg = Math.max(0, VS.giorniTra(a.data_pubblicazione, VS.oggi())), piano = (a.prezzo || {}).piano_ribassi || [];
+    const passati = piano.filter(s => s.giorno <= gg), futuri = piano.filter(s => s.giorno > gg), cur = passati[passati.length - 1];
+    let azione;
+    if (cur && a.prezzo_pubblicato && cur.prezzo < a.prezzo_pubblicato - 0.01) azione = { tipo: 'ribasso', prezzo: cur.prezzo, testo: `porta il prezzo a ${VS.eur(cur.prezzo)}` };
+    else if (futuri.length) azione = { tipo: 'attesa', giorno: futuri[0].giorno, testo: `prossimo controllo al giorno ${futuri[0].giorno}` };
+    else azione = { tipo: 'revisione', testo: 'revisione: foto, titolo, stagione' };
+    let consiglio = '';
+    const v = a.visite, p = a.preferiti;
+    if (p >= 1 && gg >= 3) consiglio = `${p === 1 ? 'Una persona l\'ha' : p + ' persone l\'hanno'} tra i preferiti: puoi mandare un'offerta a chi l'ha messo tra i preferiti.`;
+    else if (v >= 30 && p === 0) consiglio = 'Molte visite ma nessun preferito: controlla copertina e prezzo.';
+    else if (v !== null && v !== undefined && v < 10 && gg >= 7) consiglio = 'Poche visite: controlla titolo, categoria, taglia e colore (servono per essere trovati).';
+    return { gg, azione, urgente: azione.tipo === 'ribasso', consiglio };
+  };
   S.offerta = async function (aid, importo) {
     const a = await S.articolo(aid), r = a.prezzo || {};
     if (!r.ok) throw new Error('Calcola prima il prezzo (scheda Prezzo).');
@@ -850,12 +888,8 @@
   /** cosa fare adesso con un articolo (lista in home) */
   S.prossimo = function (a) {
     if (a.stato === 'bozza') return 'completa, controlla le foto e pubblica';
-    if (a.stato !== 'pubblicato' || !a.data_pubblicazione) return '';
-    const gg = VS.giorniTra(a.data_pubblicazione, VS.oggi()), piano = (a.prezzo || {}).piano_ribassi || [];
-    const passati = piano.filter(s => s.giorno <= gg), futuri = piano.filter(s => s.giorno > gg), cur = passati[passati.length - 1];
-    if (cur && a.prezzo_pubblicato && cur.prezzo < a.prezzo_pubblicato - 0.01) return `online da ${gg} gg: porta il prezzo a ${VS.eur(cur.prezzo)}`;
-    if (futuri.length) return `online da ${gg} gg: prossimo controllo al giorno ${futuri[0].giorno}`;
-    return `online da ${gg} gg: revisione (foto, titolo, stagione)`;
+    const m = S.statoMonitor(a);
+    return m ? `online da ${m.gg} gg: ${m.azione.testo}` : '';
   };
 
   // ------------------------------------------------------------------ backup e trasferimento tra dispositivi

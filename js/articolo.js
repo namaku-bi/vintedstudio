@@ -39,11 +39,20 @@
     function head() {
       const a = st.a, r = a.prezzo || {};
       $('#a-head').innerHTML = `<div class="spread"><div><h1>${esc(V.nomeArticolo(a))}</h1>
-        <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${a.stato === 'pubblicato' ? 'online' : esc(a.stato)}</span>
+        <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${a.stato === 'pubblicato' ? 'pubblicato' : esc(a.stato)}</span>
         ${(a.ai_compilati || []).length ? '<span class="chip warn">campi da controllare</span>' : ''}
         ${r.ok ? `<span class="muted">pubblica a <b>${VS.eur(r.prezzo_pubblicazione)}</b></span>` : ''}
         ${S.prossimo(a) ? `<span class="muted">· ${esc(S.prossimo(a))}</span>` : ''}</div></div>
-        <button class="btn sec" type="button" id="a-zip">${icon('download')} Foto + testo (.zip)</button></div>`;
+        <div class="row">
+          ${a.stato === 'bozza' || a.stato === 'ritirato' ? `<button class="btn" type="button" id="a-pub">${icon('check')} Segna come pubblicato</button>` : ''}
+          ${a.stato === 'pubblicato' && a.link_vinted ? `<a class="btn sec" href="${esc(a.link_vinted)}" target="_blank" rel="noopener">${icon('ext')} Apri su Vinted</a>` : ''}
+          <button class="btn sec" type="button" id="a-zip">${icon('download')} Foto + testo (.zip)</button></div></div>`;
+      if ($('#a-pub')) $('#a-pub').onclick = async () => {
+        const v = await V.chiediPubblicazione(st.a); if (!v) return;
+        await S.pubblicato(id, v.prezzo, v.data, v.link); sessionStorage.setItem('vs_filtro', 'pubblicato');
+        UI.toast('Spostato in Pubblicati: lo trovi in Articoli › Pubblicati.');
+        V.aggiornaArticolo(['vendita']);
+      };
       $('#a-zip').onclick = async () => {
         try { const b = await S.zipArticolo(st.a, st.lista); UI.scarica(b, `vinted-${id}-${(st.a.titolo || 'articolo').replace(/[^\w]+/g, '_').slice(0, 40)}.zip`); }
         catch (e) { V.errore(e); }
@@ -717,6 +726,7 @@
       <div class="card" data-tour="pubblicato"><h2>1 · L'ho pubblicato</h2>
         ${V.numero('v_prezzo', 'Prezzo pubblicato €', a.prezzo_pubblicato || r.prezzo_pubblicazione || '')}
         <div style="margin-top:10px"><label class="lab" for="v_data">Data</label><input type="date" id="v_data" value="${esc(a.data_pubblicazione || VS.oggi())}"></div>
+        <div style="margin-top:10px"><label class="lab" for="v_link">Link su Vinted <span class="muted">(facoltativo)</span></label><input type="url" id="v_link" inputmode="url" placeholder="https://www.vinted.it/items/…" value="${esc(a.link_vinted || '')}"></div>
         <p style="margin:12px 0 0"><button class="btn sm" type="button" id="v-pub">Salva</button></p></div>
       <div class="card" data-tour="offerta"><h2>2 · Offerta ricevuta</h2>
         ${V.numero('v_off', 'Importo offerto €', '')}
@@ -737,6 +747,7 @@
       <button class="btn sec sm" type="button" id="b-salva" style="margin-top:10px">Salva</button></div></details>
     <div class="row" style="margin-top:20px">
       ${a.stato === 'pubblicato' ? `<button class="btn ghost sm" type="button" id="v-ritira">Ritirato da Vinted</button>` : ''}
+      ${a.stato === 'pubblicato' || a.stato === 'ritirato' ? `<button class="btn ghost sm" type="button" id="v-bozza">Rimetti in bozza</button>` : ''}
       <button class="btn ghost sm" type="button" id="v-del">${icon('trash')} Elimina articolo</button></div>`;
 
     $('#v-share', el).onclick = async () => {
@@ -751,7 +762,12 @@
     };
     $('#v-zip', el).onclick = async () => { try { UI.scarica(await S.zipArticolo(a, st.lista), `vinted-${id}.zip`); } catch (e) { V.errore(e); } };
     $$('[data-cp]', el).forEach(b => b.onclick = () => UI.copia(b.dataset.cp === 't' ? ann.titolo || '' : ann.descrizione || '', b));
-    $('#v-pub', el).onclick = async () => { await S.pubblicato(id, V.leggi('v_prezzo'), V.leggi('v_data')); UI.toast('Segnato come pubblicato: ti ricorderò quando abbassare il prezzo.'); agg(['vendita']); };
+    $('#v-pub', el).onclick = async () => {
+      const l = V.leggi('v_link');
+      if (l && !S.pulisciLink(l)) { UI.toast('Il link non è di Vinted: copialo da Vinted › Condividi › Copia link, oppure lascialo vuoto.', 'warn'); return; }
+      await S.pubblicato(id, V.leggi('v_prezzo'), V.leggi('v_data'), l); sessionStorage.setItem('vs_filtro', 'pubblicato');
+      UI.toast('Spostato in Pubblicati: ti ricorderò quando abbassare il prezzo.'); agg(['vendita']);
+    };
     $('#v-offb', el).onclick = async () => {
       const imp = V.leggiNum('v_off'); if (!(imp > 0)) { UI.toast('Scrivi l\'importo offerto.', 'warn'); return; }
       try {
@@ -759,13 +775,16 @@
         $('#v-off-esito', el).innerHTML = `<div class="note ${{ accetta: 'ok', rilancia: 'info', rifiuta: 'bad' }[v.azione]}" style="display:block"><b>${esc(v.testo)}</b><div class="small">${esc(v.motivo)}</div></div>`;
       } catch (e) { V.errore(e); }
     };
+    // Se in home stai guardando una sezione precisa, la home segue l'articolo nella sua nuova sezione.
+    const segui = stato => { const f = sessionStorage.getItem('vs_filtro'); if (f && f !== 'tutti') sessionStorage.setItem('vs_filtro', stato); };
     $('#v-vend', el).onclick = async () => {
       const p = V.leggiNum('v_fin'); if (!(p > 0)) { UI.toast("Scrivi l'incasso finale.", 'warn'); return; }
       await S.vendita(id, { prezzo_finale: p, contestazione: $('#v_cont', el).checked, spedizione_documentata: $('#v_doc', el).checked });
-      UI.toast('Vendita registrata. Complimenti!'); agg(['vendita']);
+      segui('venduto'); UI.toast('Vendita registrata. Complimenti!'); agg(['vendita']);
     };
     $('#b-salva', el).onclick = async () => { await S.bump(id, { costo: V.leggiNum('b_costo'), visite_prima: V.leggiNum('b_prima'), visite_dopo: V.leggiNum('b_dopo'), venduto_entro_7gg: $('#b_7', el).checked }); UI.toast('Salvato.'); };
-    if ($('#v-ritira', el)) $('#v-ritira', el).onclick = async () => { await S.aggiornaCalcoli(id, x => { x.stato = 'ritirato'; }); agg(['vendita']); };
+    if ($('#v-ritira', el)) $('#v-ritira', el).onclick = async () => { await S.ritira(id); segui('ritirato'); agg(['vendita']); };
+    if ($('#v-bozza', el)) $('#v-bozza', el).onclick = async () => { await S.rimettiInBozza(id); segui('bozza'); UI.toast('Rimesso tra le bozze.'); agg(['vendita']); };
     $('#v-del', el).onclick = async () => {
       if (!await UI.conferma('Eliminare l\'articolo?', 'Elimino articolo, foto ed eventi da questo browser. Non si può annullare.', 'Elimina', true)) return;
       await DB.eliminaArticolo(id); UI.toast('Articolo eliminato.'); location.hash = '#/';

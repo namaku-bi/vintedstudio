@@ -53,6 +53,66 @@
   };
   const VISTE_OK = rif => S.VISTE.every(v => rif[v]);
 
+  // ================================================================== PUBBLICATI: finestra e monitoraggio
+  /** chiede prezzo, data e link (facoltativo) e restituisce i valori, oppure null */
+  V.chiediPubblicazione = async function (a) {
+    const r = a.prezzo || {}, val = { prezzo: dec(a.prezzo_pubblicato || r.prezzo_pubblicazione || ''), data: a.data_pubblicazione || VS.oggi(), link: a.link_vinted || '' };
+    for (;;) {
+      const pr = UI.finestra(`<h2>Segna come pubblicato</h2>
+        <p class="small muted">"${esc(V.nomeArticolo(a))}" passa in <b>Pubblicati</b>, dove lo segui: giorni online, ribassi, offerte e vendita.</p>
+        <div class="grid g2"><div><label class="lab" for="dp-prezzo">Prezzo su Vinted €</label><input id="dp-prezzo" inputmode="decimal" autocomplete="off" value="${esc(val.prezzo)}"></div>
+          <div><label class="lab" for="dp-data">Pubblicato il</label><input type="date" id="dp-data" value="${esc(val.data)}"></div></div>
+        <label class="lab" for="dp-link" style="margin-top:10px">Link dell'annuncio <span class="muted">(facoltativo: in Vinted › Condividi › Copia link)</span></label>
+        <input id="dp-link" type="url" inputmode="url" autocomplete="off" placeholder="https://www.vinted.it/items/…" value="${esc(val.link)}">`,
+        [{ t: 'Annulla', v: false, cls: 'ghost' }, { t: 'Pubblicato', v: true }]);
+      const d = document.querySelector('dialog.modal[open]');
+      ['prezzo', 'data', 'link'].forEach(k => { const el = d && d.querySelector('#dp-' + k); if (el) el.oninput = () => { val[k] = el.value; }; });
+      if (!await pr) return null;
+      if (val.link.trim() && !S.pulisciLink(val.link)) { UI.toast('Il link non è di Vinted: copialo da Vinted › Condividi › Copia link, oppure lascialo vuoto.', 'warn'); continue; }
+      return val;
+    }
+  };
+  /** elenco dei pubblicati: i più urgenti in alto */
+  V.monitorHtml = function (vis, offerte) {
+    const righe = vis.map(a => ({ a, m: S.statoMonitor(a) || { gg: 0, azione: { tipo: 'attesa', testo: 'data di pubblicazione mancante' }, urgente: false, consiglio: '' } }))
+      .sort((x, y) => (y.m.urgente - x.m.urgente) || (y.m.gg - x.m.gg));
+    const urg = righe.filter(x => x.m.urgente).length, valore = vis.reduce((s, a) => s + (a.prezzo_pubblicato || 0), 0);
+    const gm = righe.length ? Math.round(righe.reduce((s, x) => s + x.m.gg, 0) / righe.length) : 0;
+    return `<div class="card mon-sum" style="grid-column:1/-1"><div class="kpis">
+        <div class="kpi"><b>${vis.length}</b><span>pubblicati</span></div><div class="kpi"><b>${VS.eur(valore)}</b><span>valore in vendita</span></div>
+        <div class="kpi"><b>${gm}</b><span>giorni online in media</span></div><div class="kpi"><b class="${urg ? 'bad-t' : ''}">${urg}</b><span>da sistemare oggi</span></div></div>
+        <p class="small muted" style="margin:8px 0 0">L'app non si collega a Vinted: visite e preferiti li copi tu dall'app Vinted quando vuoi, servono per i consigli.</p></div>`
+      + righe.map(({ a, m }) => `<div class="mon-r ${m.urgente ? 'urg' : ''}" data-mon="${a.id}">
+        <a class="mon-ph" href="#/articolo/${a.id}" aria-label="apri ${esc(V.nomeArticolo(a))}"><div class="ph0" data-cop="${a.id}"></div></a>
+        <div class="mon-b">
+          <a class="t" href="#/articolo/${a.id}">${esc(V.nomeArticolo(a))}</a>
+          <div class="small muted">online da <b>${m.gg}</b> gg${a.data_pubblicazione ? ` · dal ${esc(a.data_pubblicazione.split('-').reverse().join('/'))}` : ''} · <b>${a.prezzo_pubblicato ? VS.eur(a.prezzo_pubblicato) : 'prezzo?'}</b>${offerte(a.id) ? ` · ${offerte(a.id)} offert${offerte(a.id) === 1 ? 'a' : 'e'}` : ''}${a.ultimo_ribasso ? ` · ribassato il ${esc(a.ultimo_ribasso.split('-').reverse().join('/'))}` : ''}</div>
+          <div class="small ${m.urgente ? 'bad-t' : ''}">${m.urgente ? '⚠ ' : ''}${esc(m.azione.testo)}</div>
+          ${m.consiglio ? `<div class="small muted">${esc(m.consiglio)}</div>` : ''}
+          <div class="row mon-num"><label class="small">Visite <input type="number" min="0" inputmode="numeric" data-vis="${a.id}" value="${a.visite ?? ''}"></label>
+            <label class="small">Preferiti <input type="number" min="0" inputmode="numeric" data-pref="${a.id}" value="${a.preferiti ?? ''}"></label>
+            ${a.monitor_data ? `<span class="small muted">agg. ${esc(a.monitor_data.split('-').reverse().join('/'))}</span>` : ''}</div>
+        </div>
+        <div class="mon-az">
+          ${m.urgente ? `<button class="btn sm" type="button" data-rib="${a.id}" data-p="${m.azione.prezzo}">Fatto: ora è ${VS.eur(m.azione.prezzo)}</button>` : ''}
+          ${a.link_vinted ? `<a class="btn sec sm" href="${esc(a.link_vinted)}" target="_blank" rel="noopener">${icon('ext')} Apri su Vinted</a>` : `<button class="btn ghost sm" type="button" data-link="${a.id}">${icon('ext')} Aggiungi link</button>`}
+          <a class="btn sec sm" href="#/articolo/${a.id}/vendita">${icon('check')} Offerta o vendita</a>
+          <button class="btn ghost sm" type="button" data-rit="${a.id}">Ritirato</button>
+        </div></div>`).join('');
+  };
+  V.monitorEventi = function (box, arts, dopo) {
+    const trova = id => arts.find(x => x.id === +id);
+    $$('[data-rib]', box).forEach(b => b.onclick = async () => { const a = trova(b.dataset.rib); Object.assign(a, await S.ribasso(a.id, +b.dataset.p)); UI.toast(`Prezzo aggiornato: ${VS.eur(a.prezzo_pubblicato)}.`); dopo(); });
+    const num = (attr, campo) => $$(`[${attr}]`, box).forEach(i => i.onchange = async () => { const a = trova(i.getAttribute(attr)); Object.assign(a, await S.monitor(a.id, { [campo]: i.value })); dopo(); });
+    num('data-vis', 'visite'); num('data-pref', 'preferiti');
+    $$('[data-link]', box).forEach(b => b.onclick = async () => { const a = trova(b.dataset.link), v = await V.chiediPubblicazione(a); if (!v) return; Object.assign(a, await S.pubblicato(a.id, v.prezzo, v.data, v.link)); dopo(); });
+    $$('[data-rit]', box).forEach(b => b.onclick = async () => {
+      const a = trova(b.dataset.rit);
+      if (!await UI.conferma('Ritirato da Vinted?', `"${esc(V.nomeArticolo(a))}" passa in Ritirati. Puoi rimetterlo in bozza quando vuoi.`, 'Ritirato')) return;
+      Object.assign(a, await S.ritira(a.id)); dopo();
+    });
+  };
+
   // ================================================================== ARTICOLI (home)
   V.home = async function (main, _, t) {
     const [arts, cfg, eventi] = await Promise.all([S.articoli(), S.cfg(), S.tuttiEventi()]);
@@ -63,6 +123,9 @@
     arts.sort((a, b) => (b.aggiornato || 0) - (a.aggiornato || 0) || b.id - a.id);
     let filtro = sessionStorage.getItem('vs_filtro') || 'tutti';
     const conta = s => arts.filter(a => s === 'tutti' || a.stato === s).length;
+    const SEZIONI = [['tutti', 'Tutti'], ['bozza', 'Bozze'], ['pubblicato', 'Pubblicati'], ['venduto', 'Venduti']].concat(conta('ritirato') ? [['ritirato', 'Ritirati']] : []);
+    if (!SEZIONI.some(x => x[0] === filtro)) filtro = 'tutti';
+    const offerte = aid => eventi.filter(e => e.articolo === aid && e.tipo === 'offerta').length;
     const passo = (ok, n, titolo, testo, link, lab) => `<div class="row" style="align-items:flex-start;flex-wrap:nowrap"><span class="chip ${ok ? 'ok' : 'warn'}">${ok ? '✓' : n}</span>
       <div><b>${titolo}</b><p class="small muted" style="margin:2px 0 0">${testo} ${ok ? '' : `<a href="${link}">${lab}</a>`}</p></div></div>`;
     main.innerHTML = `
@@ -76,7 +139,7 @@
       ${passo(st.profilo, 3, 'Le tue misure e 3 foto', 'Per vestibilità e prova virtuale.', '#/impostazioni', 'Completa il profilo')}
     </div></div>`}
     ${arts.length ? `<div class="row" style="margin-bottom:14px" data-tour="filtro"><div class="seg" role="tablist">
-      ${[['tutti', 'Tutti'], ['bozza', 'Bozze'], ['pubblicato', 'Online'], ['venduto', 'Venduti']].map(([k, l]) => `<button type="button" data-f="${k}" class="${k === filtro ? 'on' : ''}">${l} <span class="muted">${conta(k)}</span></button>`).join('')}
+      ${SEZIONI.map(([k, l]) => `<button type="button" data-f="${k}" class="${k === filtro ? 'on' : ''}">${l} <span class="muted">${conta(k)}</span></button>`).join('')}
     </div></div>` : ''}
     <div class="items" data-tour="lista" id="items"></div>
     <div class="grid g2" style="margin-top:22px">
@@ -103,12 +166,24 @@
           <p class="muted">${arts.length ? 'Cambia filtro.' : 'Inizia scegliendo le foto di un capo: al resto pensa l\'app.'}</p>${arts.length ? '' : `<a class="btn" href="#/nuovo">${icon('plus')} Crea il primo articolo</a>`}</div>`;
         return;
       }
-      box.innerHTML = vis.map(a => `<a class="item" href="#/articolo/${a.id}">
+      box.classList.toggle('mon', filtro === 'pubblicato');
+      if (filtro === 'pubblicato') box.innerHTML = V.monitorHtml(vis, offerte);
+      else box.innerHTML = vis.map(a => `<div class="item">
+        <a class="item-link" href="#/articolo/${a.id}">
         <div class="ph0" data-cop="${a.id}"></div>
         <div class="b"><div class="t">${esc(V.nomeArticolo(a))}</div>
-          <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${esc(a.stato === 'pubblicato' ? 'online' : a.stato)}</span>${(a.ai_compilati || []).length ? '<span class="chip warn">da controllare</span>' : ''}
+          <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${esc(a.stato === 'pubblicato' ? 'pubblicato' : a.stato)}</span>${(a.ai_compilati || []).length ? '<span class="chip warn">da controllare</span>' : ''}
           ${a.prezzo_pubblicato ? `<b>${VS.eur(a.prezzo_pubblicato)}</b>` : (a.prezzo && a.prezzo.ok ? `<span class="muted">≈ ${VS.eur(a.prezzo.prezzo_pubblicazione)}</span>` : '')}</div>
-          ${S.prossimo(a) ? `<div class="small muted">${esc(S.prossimo(a))}</div>` : ''}</div></a>`).join('');
+          ${S.prossimo(a) ? `<div class="small muted">${esc(S.prossimo(a))}</div>` : ''}</div></a>
+        ${a.stato === 'bozza' ? `<div class="az"><button class="btn sec sm" type="button" data-pubq="${a.id}">${icon('check')} Segna come pubblicato</button></div>` : ''}</div>`).join('');
+      UI.icone(box);
+      $$('[data-pubq]', box).forEach(b => b.onclick = async () => {
+        const a = arts.find(x => x.id === +b.dataset.pubq), v = await V.chiediPubblicazione(a);
+        if (!v) return;
+        const agg = await S.pubblicato(a.id, v.prezzo, v.data, v.link); Object.assign(a, agg);
+        UI.toast(`"${V.nomeArticolo(a)}" spostato in Pubblicati.`); aggiornaSezioni(); lista();
+      });
+      V.monitorEventi(box, arts, () => { aggiornaSezioni(); lista(); });
       for (const a of vis) { // copertine
         const ff = S.fotoFinali(a, await S.foto(a.id));
         if (!V.vivo(t)) return;
@@ -116,6 +191,7 @@
         if (ff.length && el) { const im = document.createElement('img'); im.alt = ''; im.src = UI.url(ff[0].f.mini || ff[0].f.blob); el.replaceWith(im); }
       }
     };
+    const aggiornaSezioni = () => $$('[data-f]').forEach(b => { const m = b.querySelector('.muted'); if (m) m.textContent = conta(b.dataset.f); });
     $$('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; sessionStorage.setItem('vs_filtro', filtro); $$('[data-f]').forEach(x => x.classList.toggle('on', x === b)); lista(); });
     lista();
     return { chiave: 'home', tour: [
@@ -123,6 +199,7 @@
       { sel: '[data-tour=primi-passi]', title: 'Primi passi', text: 'Tre cose da preparare una volta sola: modello di scontorno, collegamento a Gemini e il tuo profilo. Il riquadro sparisce quando è tutto pronto.' },
       { sel: '[data-tour=nuovo]', title: 'Crea un articolo', text: "Scegli le foto del capo: l'app mette lo sfondo bianco, prepara il testo e calcola il prezzo." },
       { sel: '[data-tour=importa]', title: 'Tante foto insieme', text: 'Dal PC puoi importare una cartella intera (anche quella di Google Drive): ogni sottocartella diventa una bozza.' },
+      { sel: '[data-tour=filtro]', title: 'Bozze e pubblicati', text: 'Quando metti un articolo su Vinted premi "Segna come pubblicato" sulla bozza: passa in <b>Pubblicati</b>, dove vedi da quanti giorni è online, quando abbassare il prezzo, offerte e preferiti.' },
       { sel: '[data-tour=lista]', title: 'I tuoi articoli', text: 'Ogni scheda mostra copertina, stato e il prossimo passo, per esempio quando abbassare il prezzo.' },
       { sel: '[data-tour=dac7]', title: 'Soglie fiscali', text: 'Il contatore DAC7 ti avvisa quando ti avvicini a 30 vendite o 2.000 € nell\'anno.' },
       { sel: '[data-tour=menu]', title: 'Menu', text: 'Da qui passi tra articoli, nuovo articolo, collegamenti, impostazioni e guida.' },
@@ -601,6 +678,7 @@
         <li>Una foto per ogni difetto, da vicino, e scrivilo nella descrizione.</li><li>Foto dell'etichetta di taglia e composizione.</li>
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li>
         <li>Etichette, cartellini e dettagli da vicino restano con lo sfondo originale (solo luce e nitidezza). Se una foto è stata trattata nel modo sbagliato, usa il pulsante sulla foto: "Tieni originale" oppure "Scontorna".</li>
+        <li>Pubblicati: quando hai messo l'articolo su Vinted premi "Segna come pubblicato" (sulla bozza o in alto nella sua scheda). Lo ritrovi in Articoli › Pubblicati: giorni online, prossimo ribasso ("Fatto: ora è …"), offerte, link per aprirlo su Vinted, visite e preferiti che copi dall'app Vinted.</li>
         <li>Immagini AI fedeli: Gemini deve COPIARE il capo dalle foto. Prima di ogni immagine gli chiedo di scrivere una riga con cosa vede (collo, chiusure, maniche, tessuto): se quella riga è sbagliata, ferma tutto e allega di nuovo le foto del capo. Con la chiave collegata l'app confronta ogni immagine con il capo vero e ti avvisa se è diverso.</li>
         <li>Immagini AI gratis con l'app Gemini: nella scheda "Immagini AI" usa "Tutte insieme, in una sola chat". Salvi le foto da allegare, copi le istruzioni, in Gemini scrivi "avanti" dopo ogni immagine, poi le importi tutte insieme e controlli quale è quale.</li>
         <li>Immagini AI in un tocco: nella scheda "Immagini AI" premi "Crea tutte" (manichino e prova su di te, fronte, lato e retro). Con Google AI Pro scrivi in Collegamenti il credito mensile: l'app tiene il conto di quanto usi.</li>

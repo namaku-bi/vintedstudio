@@ -91,6 +91,17 @@ IMMAGINI AI CON L'APP GEMINI (gratis o con Google AI Pro), TUTTE INSIEME
    di creazione. Controlli, correggi se serve e importi. Poi le approvi.
 
 
+BOZZE E PUBBLICATI
+- Quando l'articolo e' su Vinted premi "Segna come pubblicato" (sulla bozza in
+  Articoli, oppure in alto nella sua scheda): scrivi prezzo, data e, se vuoi, il
+  link dell'annuncio (Vinted > Condividi > Copia link).
+- Articoli > Pubblicati: i piu' urgenti in alto. Vedi da quanti giorni e' online,
+  quando abbassare il prezzo ("Fatto: ora e' ..."), le offerte, "Apri su Vinted",
+  "Offerta o vendita", "Ritirato". Visite e preferiti li copi tu dall'app Vinted
+  (l'app non si collega al tuo account): servono per i consigli.
+- "Rimetti in bozza" nella scheda Pubblica e vendi.
+
+
 IMMAGINI AI FEDELI AL CAPO
 - Le istruzioni dicono a Gemini di COPIARE il capo dalle foto (il testo serve solo
   a riconoscerlo) e di scrivere prima una riga con cosa vede: se la riga e'
