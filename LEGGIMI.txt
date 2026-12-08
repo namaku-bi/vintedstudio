@@ -57,6 +57,15 @@ Impostazioni > Backup > Esporta (sul PC), poi Ripristina (sul telefono).
 - Premi "Tutorial" in alto in ogni pagina per la visita guidata.
 
 
+3-bis) IMPORTARE UNA CARTELLA (anche da Google Drive)
+---------------------------------------------------
+Dal PC: Articoli > Importa cartella. Ogni sottocartella diventa una bozza con lo
+sfondo gia' fatto. Scrivi il costo d'acquisto nel nome (es. "maglione zara 5€");
+foto indossate in una cartella "indossate" o con il nome che inizia per "ind".
+Con Google Drive per desktop la cartella del Drive e' sul PC: sceglila da li'.
+Non serve dare permessi al tuo account Google. Non funziona dal telefono.
+
+
 4) DATI E SICUREZZA
 -------------------
 - Le foto vengono elaborate nel browser e non escono dal dispositivo, tranne quelle

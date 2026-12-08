@@ -3,13 +3,13 @@
   'use strict';
   const { icon, $, $$ } = UI;
   const V = g.V;
-  V.VERSIONE = '1.1.0';
+  V.VERSIONE = '1.2.0';
 
   const MENU = [
     ['', 'home', 'Articoli', 'Articoli'], ['nuovo', 'plus', 'Nuovo articolo', 'Nuovo'], ['collegamenti', 'link', 'Collegamenti', 'Collega'],
     ['impostazioni', 'gear', 'Impostazioni', 'Impostaz.'], ['guida', 'book', 'Guida', 'Guida'],
   ];
-  const PAGINE = { '': V.home, nuovo: V.nuovo, articolo: V.articolo, collegamenti: V.collegamenti, impostazioni: V.impostazioni, guida: V.guida };
+  const PAGINE = { '': V.home, nuovo: V.nuovo, importa: V.importa, articolo: V.articolo, collegamenti: V.collegamenti, impostazioni: V.impostazioni, guida: V.guida };
   let corrente = {};
 
   function menu() {
@@ -25,8 +25,11 @@
     UI.Tour.end();
     V.articoloAperto = null; V.aggiornaArticolo = null; g.vsTab = null;
     $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === (nome === 'articolo' ? '' : nome)));
-    $('#crumb').innerHTML = nome === 'articolo' ? `<a href="#/">Articoli</a> / #${UI.esc(parti[1] || '')}` : UI.esc((MENU.find(m => m[0] === nome) || MENU[0])[2]);
-    const main = $('#main');
+    $('#crumb').innerHTML = nome === 'articolo' ? `<a href="#/">Articoli</a> / #${UI.esc(parti[1] || '')}` : nome === 'importa' ? '<a href="#/">Articoli</a> / Importa cartella' : UI.esc((MENU.find(m => m[0] === nome) || MENU[0])[2]);
+    // contenitore nuovo a ogni cambio pagina: se una pagina precedente finisce di caricarsi in ritardo,
+    // scrive nel contenitore vecchio (staccato) e non sopra la pagina aperta adesso
+    const vecchio = $('#main'), main = vecchio.cloneNode(false);
+    vecchio.replaceWith(main);
     const scroll = sessionStorage.getItem('vs_scroll_' + location.hash);
     UI.liberaUrl();
     try {

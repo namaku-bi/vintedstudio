@@ -213,6 +213,7 @@
 
   /** sostituisce lo sfondo a TUTTE le foto indicate (nessuna esclusa: se lo scontorno fallisce, la foto esce con solo la luce e un avviso) */
   S.inAttesa = new Set(); // articoli con elaborazione in coda o in corso
+  S.prenotati = new Set(); // bozze importate in attesa del loro turno
   S.elabora = (aid, opz = {}) => { S.inAttesa.add(aid); return _elabora(aid, opz).finally(() => S.inAttesa.delete(aid)); };
   const _elabora = (aid, opz = {}) => S.inCoda(async () => {
     const cfg = await S.cfg(), lista = await S.foto(aid);
@@ -241,7 +242,7 @@
       if (signal.aborted) break;
       const f = src[i];
       const resto = i ? Math.round((Date.now() - t0) / i * (src.length - i) / 1000) : null;
-      UI.job.passo(`Foto ${i + 1} di ${src.length}${resto ? ` · circa ${resto} s alla fine` : ''}`, i / src.length);
+      UI.job.passo(`${opz.prefisso || ''}Foto ${i + 1} di ${src.length}${resto ? ` · circa ${resto} s alla fine` : ''}`, i / src.length);
       n++;
       try {
         const { bmp, ridotta } = await S.bitmap(f.blob);
@@ -380,18 +381,32 @@
 
   S.statoAI = async (aid, id, stato) => { const f = await DB.get('foto', id); if (!f) return; f.stato = stato; await DB.put('foto', f); await S.aggiornaCalcoli(aid); };
 
-  S.precompila = aid => S.inCoda(async () => {
-    const cfg = await S.cfg(), lista = await S.foto(aid);
+  /** campi che Gemini può riempire da solo nelle bozze importate (solo se vuoti) */
+  const CAMPI_AI = { tipo: 'tipo', marca: 'marca', modello: 'modello', colore: 'colore', taglia: 'taglia', materiale: 'materiale', stile: 'stile' };
+  S.precompila = (aid, opz = {}) => S.inCoda(async () => {
+    const cfg = await S.cfg(), lista = await S.foto(aid), art = await S.articolo(aid);
     const foto = lista.filter(f => f.tipo === 'originale').sort(perOrdine).slice(0, 8);
     if (!foto.length) throw new Error('Nessuna foto da leggere.');
-    UI.job.inizia('Gemini legge foto ed etichette…', false);
+    UI.job.inizia((opz.prefisso || '') + 'Gemini legge foto ed etichette…', false);
     try {
       const parti = [];
       for (const f of foto) parti.push(await Gemini.parteImmagine(f.blob, 1536));
+      if (art && art.nome) parti.push(Gemini.parteTesto(`The seller named this item "${art.nome}". Treat it as information from the seller (it may contain type or brand), but what you can read on labels and see in the photos has priority.`));
       parti.push(Gemini.parteTesto(Gemini.PROMPT_ATTRIBUTI));
       const out = await Gemini.generaJSON(cfg, parti);
-      await S.aggiornaCalcoli(aid, a => { a.suggerimenti = out && typeof out === 'object' ? out : {}; });
-      UI.job.fine('Proposte pronte: controllale e inseriscile nei campi.', true);
+      await S.aggiornaCalcoli(aid, a => {
+        a.suggerimenti = out && typeof out === 'object' ? out : {};
+        if (!opz.auto) return;
+        // bozze importate: riempio solo i campi vuoti e segno cosa va controllato
+        const c = a.campi = a.campi || {}, sg = a.suggerimenti, fatti = [];
+        const val = v => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v === null || v === undefined ? '' : String(v).trim());
+        if ((!c.categoria || c.categoria === 'altro') && sg.categoria && VS.CATEGORIE[sg.categoria] && sg.categoria !== 'altro') { c.categoria = sg.categoria; fatti.push('categoria'); }
+        for (const [k, campo] of Object.entries(CAMPI_AI)) if (!String(c[campo] || '').trim() && val(sg[k])) { c[campo] = val(sg[k]); fatti.push(campo); }
+        const dif = [].concat(sg.difetti_visibili || []).filter(Boolean);
+        if (!String(c.difetti || '').trim() && dif.length) { c.difetti = dif.join('\n'); fatti.push('difetti'); }
+        a.ai_compilati = [...new Set((a.ai_compilati || []).concat(fatti))];
+      });
+      UI.job.fine(opz.auto ? (opz.prefisso || '') + 'Campi compilati da Gemini: da controllare.' : 'Proposte pronte: controllale e inseriscile nei campi.', true);
     } catch (e) { UI.job.fine(e.message, false); throw e; }
   });
 
@@ -410,6 +425,81 @@
       return annunci.length;
     } catch (e) { UI.job.fine(e.message, false); throw e; }
   });
+
+  // ------------------------------------------------------------------ importazione di una cartella (per esempio Google Drive per desktop)
+  const IMG = /\.(jpe?g|png|webp|heic|heif|gif|bmp|tiff?|avif)$/i;
+  const IND_FILE = /^ind(ossat[aoe]?)?(?=[\s_\-.\d]|$)/i, IND_DIR = /indoss/i;
+  const PAROLE = [
+    [/\b(jeans|denim)\b/i, 'jeans'], [/\b(shorts?|pantaloncin\w*|bermuda)\b/i, 'shorts'], [/\b(pantalon\w*|leggings?|joggers?|palazzo)\b/i, 'pantaloni'],
+    [/\b(salopette|tut[ae]|jumpsuit)\b/i, 'tute'], [/\b(gonn[ae]|minigonna|skirt)\b/i, 'gonne'], [/\b(vestit[oi]|abit[oi]|dress|tubino|chemisier)\b/i, 'vestiti'],
+    [/\b(camici[ae]|blus[ae]|shirt)\b/i, 'camicie'], [/\b(giacc[ah]e?|giubbott?[oi]|cappott[oi]|piumin[oi]|blazer|trench|parka|gilet|bomber)\b/i, 'giacche'],
+    [/\b(maglion[ei]|felp[ae]|cardigan|pullover|dolcevita|hoodie)\b/i, 'maglioni'], [/\b(top|canott\w*|t-?shirt|maglietta|magliett\w*|crop|body|bralette)\b/i, 'top'],
+    [/\b(sciarp[ae]|foulard|stola|scialle)\b/i, 'sciarpe'], [/\b(cappell[oi]|berrett[oi]|basco|cuffia|bucket)\b/i, 'cappelli'], [/\b(fasci[ae]|cerchiett[oi]|bandana|turbante)\b/i, 'fasce'],
+    [/\b(scarp[ae]|sneakers?|stival[ei]|stivaletti|sandal[oi]|decollet[eé]|mocassin[oi]|ballerin[ae])\b/i, 'scarpe'], [/\b(bors[ae]|zain[oi]|pochette|tracolla|marsupio|shopper)\b/i, 'borse'],
+  ];
+  S.costoDaNome = function (nome) {
+    const re = [/(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur(?:o)?\b)/i, /€\s*(\d+(?:[.,]\d{1,2})?)/];
+    for (const r of re) { const m = String(nome).match(r); if (m) return { costo: VS.num(m[1]), resto: String(nome).replace(m[0], ' ').replace(/[\s\-–_,;]+$/g, '').replace(/^[\s\-–_,;]+/g, '').replace(/\s{2,}/g, ' ').trim() }; }
+    return { costo: null, resto: String(nome).trim() };
+  };
+  S.categoriaDaNome = nome => { for (const [re, c] of PAROLE) if (re.test(nome)) return c; return 'altro'; };
+  const chiaveCartella = nome => String(nome).trim().toLowerCase().replace(/\s+/g, ' ');
+  /** dai file di una cartella scelta: una bozza per ogni sottocartella (o per la cartella stessa, se contiene direttamente le foto) */
+  S.raggruppaCartella = function (files) {
+    const gruppi = new Map(), percorso = f => f.webkitRelativePath || f.name;
+    let ignorati = 0;
+    for (const f of files) {
+      const parti = percorso(f).split('/'), nomeFile = parti[parti.length - 1];
+      if (parti.some(p => p.startsWith('.')) || !(IMG.test(nomeFile) || /^image\//.test(f.type))) { ignorati++; continue; }
+      const diretta = parti.length <= 2, nome = diretta ? parti[0] : parti[1], interni = diretta ? [] : parti.slice(2, -1);
+      const k = chiaveCartella(nome);
+      if (!gruppi.has(k)) gruppi.set(k, { chiave: k, nome, capo: [], indossate: [] });
+      const g = gruppi.get(k);
+      (interni.some(d => IND_DIR.test(d)) || IND_FILE.test(nomeFile) ? g.indossate : g.capo).push(f);
+    }
+    const ord = (a, b) => percorso(a).localeCompare(percorso(b), 'it', { numeric: true });
+    const lista = [...gruppi.values()].map(g => {
+      g.capo.sort(ord); g.indossate.sort(ord);
+      const c = S.costoDaNome(g.nome);
+      return Object.assign(g, { costo: c.costo, titolo: c.resto || g.nome, categoria: S.categoriaDaNome(c.resto || g.nome) });
+    }).sort((a, b) => a.nome.localeCompare(b.nome, 'it', { numeric: true }));
+    return { gruppi: lista, ignorati };
+  };
+  S.cartelleImportate = async () => (await DB.get('config', 'cartelle_importate')) || {};
+  /** crea le bozze, poi (in coda) sfondo e lettura etichette per ognuna */
+  S.importaGruppi = async function (gruppi, opz = {}) {
+    const fatte = await S.cartelleImportate(), ids = [], errori = [];
+    UI.job.inizia('Salvo le foto…', false);
+    for (let i = 0; i < gruppi.length; i++) {
+      const g = gruppi[i];
+      UI.job.passo(`Salvo le foto: cartella ${i + 1} di ${gruppi.length} (${g.titolo})`, i / gruppi.length);
+      try {
+        const id = await S.nuovoArticolo({ categoria: g.categoria || 'altro', condizione: 'ottime' }, { nome: g.titolo, costo_acquisto: g.costo, origine: 'cartella', cartella: g.nome });
+        const r1 = await S.aggiungiOriginali(id, g.capo, 'originale'), r2 = await S.aggiungiOriginali(id, g.indossate, 'indossata_orig');
+        await S.aggiornaCalcoli(id, a => { a.errori_caricamento = r1.errori.concat(r2.errori); });
+        fatte[g.chiave] = { id, data: VS.oggi(), foto: g.capo.length + g.indossate.length };
+        await DB.put('config', fatte, 'cartelle_importate');
+        ids.push(id);
+      } catch (e) { errori.push(`${g.nome}: ${e.message}`); }
+    }
+    UI.job.fine(`${ids.length} bozze create: preparo le foto…`, !errori.length);
+    DB.chiediPersistenza();
+    // il resto lavora in coda, una bozza alla volta (prenotate: aprendole non partono due elaborazioni)
+    ids.forEach(id => S.prenotati.add(id));
+    (async () => {
+      for (let i = 0; i < ids.length; i++) {
+        const pre = `Bozza ${i + 1} di ${ids.length} · `;
+        const r = await S.elabora(ids[i], { prefisso: pre }).catch(e => ({ errore: e.message }));
+        if (r && r.annullato) break;
+        if (opz.leggi) await S.precompila(ids[i], { auto: true, prefisso: pre }).catch(() => {});
+        S.prenotati.delete(ids[i]);
+        opz.dopo && opz.dopo(ids[i], i, ids.length);
+      }
+      ids.forEach(id => S.prenotati.delete(id));
+      opz.fine && opz.fine(ids);
+    })();
+    return { ids, errori };
+  };
 
   // ------------------------------------------------------------------ pubblicazione e vendite
   S.pubblicato = (aid, prezzo, data) => S.aggiornaCalcoli(aid, a => {

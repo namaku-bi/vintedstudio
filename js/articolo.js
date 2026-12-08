@@ -8,6 +8,7 @@
   V.articolo = async function (main, args, t) {
     const id = +args[0];
     let st = await carica(id);
+    if (!V.vivo(t)) return {};
     if (!st.a) { main.innerHTML = `<div class="card empty"><h2>Articolo non trovato</h2><p class="muted">Forse è stato eliminato.</p><a class="btn" href="#/">Torna agli articoli</a></div>`; return {}; }
     V.articoloAperto = id;
     const iniziale = TABS.some(x => x[0] === args[1]) ? args[1] : null;
@@ -37,8 +38,9 @@
 
     function head() {
       const a = st.a, r = a.prezzo || {};
-      $('#a-head').innerHTML = `<div class="spread"><div><h1>${esc(a.titolo || 'Nuovo articolo')}</h1>
+      $('#a-head').innerHTML = `<div class="spread"><div><h1>${esc(V.nomeArticolo(a))}</h1>
         <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${a.stato === 'pubblicato' ? 'online' : esc(a.stato)}</span>
+        ${(a.ai_compilati || []).length ? '<span class="chip warn">campi da controllare</span>' : ''}
         ${r.ok ? `<span class="muted">pubblica a <b>${VS.eur(r.prezzo_pubblicazione)}</b></span>` : ''}
         ${S.prossimo(a) ? `<span class="muted">· ${esc(S.prossimo(a))}</span>` : ''}</div></div>
         <button class="btn sec" type="button" id="a-zip">${icon('download')} Foto + testo (.zip)</button></div>`;
@@ -61,11 +63,12 @@
     async function pVendita(el) { return V.paneVendita(el, ctx()); }
 
     head(); steps();
-    for (const k of Object.keys(render)) await render[k]($('#p-' + k));
+    for (const k of Object.keys(render)) { if (!V.vivo(t)) return {}; await render[k]($('#p-' + k)); }
+    if (!V.vivo(t)) return {};
     g.vsTab(tab);
 
     // se ci sono foto mai elaborate e nessun lavoro in corso, le elaboro
-    if (S.daElaborare(st.lista).length && !S.inAttesa.has(id) && !st.lista.some(f => f.sorgente)) {
+    if (S.daElaborare(st.lista).length && !S.inAttesa.has(id) && !S.prenotati.has(id) && !st.lista.some(f => f.sorgente)) {
       S.elabora(id).then(() => V.avvisa(id)).catch(e => V.errore(e, 'Sfondi'));
     }
 
@@ -176,6 +179,10 @@
     const a = st.a, c = a.campi || {}, cfg = st.cfg, sg = a.suggerimenti;
     const sugg = sg && Object.entries(sg).filter(([k, v]) => k !== 'fonti' && v && (!Array.isArray(v) || v.length));
     el.innerHTML = `
+    ${(a.ai_compilati || []).length ? `<div class="note" style="display:block"><b>Compilati da Gemini, da controllare:</b> ${esc(a.ai_compilati.join(', '))}.
+      <div class="small">Li ha letti da foto ed etichette: verifica soprattutto taglia, materiale e difetti prima di pubblicare.</div>
+      <button class="btn sec sm" type="button" id="d-ok-ai" style="margin-top:8px">${icon('check')} Ho controllato</button></div>` : ''}
+    ${a.nome ? `<p class="small muted">Cartella: <b>${esc(a.cartella || a.nome)}</b>${a.costo_acquisto ? ` · costo d'acquisto ${VS.eur(a.costo_acquisto)}` : ''}</p>` : ''}
     <div class="card" data-tour="ai-dati">
       <div class="spread"><div><h2 style="margin:0">Compila con l'AI</h2><p class="small muted" style="margin:4px 0 0">Gemini legge foto ed etichette e propone i campi. Li confermi tu: nulla viene salvato da solo.</p></div>
         <button class="btn sec" type="button" id="d-ai" ${cfg.gemini_api_key ? '' : 'disabled title="Collega Gemini in Collegamenti"'}>${icon('spark')} Leggi foto ed etichette</button></div>
@@ -208,6 +215,7 @@
       <div class="grid g4" id="d_mis">${Object.entries(VS.MISURE).map(([k, l]) => `<div class="misura" data-k="${k}">${k === 'taglia_eu' ? V.campo('m_' + k, l, (c.misure || {})[k]) : V.numero('m_' + k, l, (c.misure || {})[k])}</div>`).join('')}</div>
       <p style="margin:16px 0 0"><button class="btn" type="button" id="d-salva">${icon('check')} Salva e aggiorna annuncio</button></p>
     </div>`;
+    if ($('#d-ok-ai', el)) $('#d-ok-ai', el).onclick = async () => { await salva(false); await S.aggiornaCalcoli(id, x => { x.ai_compilati = []; }); agg(['dati']); V.aggiornaArticolo && V.aggiornaArticolo([]); };
     const mostra = () => { const req = VS.cat($('#d_cat', el).value)[2]; $$('.misura', el).forEach(e => e.style.display = req.includes(e.dataset.k) ? '' : 'none'); };
     $('#d_cat', el).onchange = mostra; mostra();
     $('#d-ai', el).onclick = async () => {

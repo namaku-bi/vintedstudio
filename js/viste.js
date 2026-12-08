@@ -16,7 +16,9 @@
   /** scelta file con testi in italiano (il pulsante nativo usa la lingua del browser) */
   V.fileBtn = (id, lab, opz = {}) => `<div class="filebtn"><label class="btn sec sm">${icon(opz.icona || 'upload')} ${lab}<input type="file" id="${id}" accept="${opz.accept || 'image/*'}" ${opz.multipla === false ? '' : 'multiple'} hidden></label><span class="small muted" data-nf="${id}">${opz.vuoto || 'nessuna foto scelta'}</span></div>`;
   V.fileInfo = root => $$('.filebtn input', root).forEach(i => i.addEventListener('change', () => { const s = root.querySelector(`[data-nf="${i.id}"]`); if (s) s.textContent = i.files.length ? (i.files.length === 1 ? i.files[0].name : `${i.files.length} file scelti`) : 'nessuna foto scelta'; }));
-  V.vivo = t => t === V.token; // la pagina è ancora quella aperta?
+  V.vivo = t => t === V.token;
+  V.nomeArticolo = a => { const c = a.campi || {}; return (a.nome && !String(c.tipo || '').trim() && !String(c.marca || '').trim()) ? a.nome : (a.titolo || a.nome || 'Articolo senza titolo'); };
+  V.puoCartelle = () => !/Android|iP(hone|ad|od)/.test(navigator.userAgent) && 'webkitdirectory' in document.createElement('input'); // la pagina è ancora quella aperta?
   V.errore = (e, testo) => { console.error(e); UI.toast((testo ? testo + ': ' : '') + ((e && e.message) || e), 'bad'); };
 
   /** zona per trascinare o scegliere foto, con anteprime */
@@ -55,6 +57,7 @@
   V.home = async function (main, _, t) {
     const [arts, cfg, eventi] = await Promise.all([S.articoli(), S.cfg(), S.tuttiEventi()]);
     const st = await V.strumenti(cfg);
+    if (!V.vivo(t)) return {};
     const vendite = eventi.filter(e => e.tipo === 'vendita'), bump = eventi.filter(e => e.tipo === 'bump');
     const dac7 = VS.dac7(vendite), kpi = VS.kpi(arts, vendite, bump);
     arts.sort((a, b) => (b.aggiornato || 0) - (a.aggiornato || 0) || b.id - a.id);
@@ -65,7 +68,7 @@
     main.innerHTML = `
     <div class="spread" style="margin-bottom:18px">
       <div><h1>I tuoi articoli</h1><p class="muted" style="margin:0">Foto su parquet, prezzo e testo pronti. Tu pubblichi su Vinted, l'app prepara tutto.</p></div>
-      <a class="btn" href="#/nuovo" data-tour="nuovo">${icon('plus')} Nuovo articolo</a>
+      <div class="row">${V.puoCartelle() ? `<a class="btn sec" href="#/importa" data-tour="importa">${icon('upload')} Importa cartella</a>` : ''}<a class="btn" href="#/nuovo" data-tour="nuovo">${icon('plus')} Nuovo articolo</a></div>
     </div>
     ${st.pronto ? '' : `<div class="card" data-tour="primi-passi"><h2>Per iniziare</h2><div class="grid g3">
       ${passo(st.modello, 1, 'Modello di scontorno', st.webgpu ? 'Per sfondi precisi (123 MB, una volta).' : 'Questo browser non ha WebGPU: userò lo scontorno di ripiego.', '#/collegamenti', 'Scaricalo')}
@@ -93,6 +96,7 @@
       </div>
     </div>`;
     const lista = async () => {
+      if (!V.vivo(t)) return;
       const box = $('#items'), vis = arts.filter(a => filtro === 'tutti' || a.stato === filtro);
       if (!vis.length) {
         box.innerHTML = `<div class="card empty" style="grid-column:1/-1">${icon('image')}<h2 style="margin-top:10px">${arts.length ? 'Nessun articolo qui' : 'Nessun articolo ancora'}</h2>
@@ -101,8 +105,8 @@
       }
       box.innerHTML = vis.map(a => `<a class="item" href="#/articolo/${a.id}">
         <div class="ph0" data-cop="${a.id}"></div>
-        <div class="b"><div class="t">${esc(a.titolo || 'Articolo senza titolo')}</div>
-          <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${esc(a.stato === 'pubblicato' ? 'online' : a.stato)}</span>
+        <div class="b"><div class="t">${esc(V.nomeArticolo(a))}</div>
+          <div class="row small"><span class="chip ${{ venduto: 'ok', pubblicato: 'acc' }[a.stato] || 'warn'}">${esc(a.stato === 'pubblicato' ? 'online' : a.stato)}</span>${(a.ai_compilati || []).length ? '<span class="chip warn">da controllare</span>' : ''}
           ${a.prezzo_pubblicato ? `<b>${VS.eur(a.prezzo_pubblicato)}</b>` : (a.prezzo && a.prezzo.ok ? `<span class="muted">≈ ${VS.eur(a.prezzo.prezzo_pubblicazione)}</span>` : '')}</div>
           ${S.prossimo(a) ? `<div class="small muted">${esc(S.prossimo(a))}</div>` : ''}</div></a>`).join('');
       for (const a of vis) { // copertine
@@ -118,6 +122,7 @@
       { title: 'Benvenuta in Vinted Studio', text: 'In un minuto ti mostro come funziona. Puoi riaprire il tutorial quando vuoi dal pulsante <b>Tutorial</b> in alto.' },
       { sel: '[data-tour=primi-passi]', title: 'Primi passi', text: 'Tre cose da preparare una volta sola: modello di scontorno, collegamento a Gemini e il tuo profilo. Il riquadro sparisce quando è tutto pronto.' },
       { sel: '[data-tour=nuovo]', title: 'Crea un articolo', text: "Scegli le foto del capo: l'app mette lo sfondo parquet, prepara il testo e calcola il prezzo." },
+      { sel: '[data-tour=importa]', title: 'Tante foto insieme', text: 'Dal PC puoi importare una cartella intera (anche quella di Google Drive): ogni sottocartella diventa una bozza.' },
       { sel: '[data-tour=lista]', title: 'I tuoi articoli', text: 'Ogni scheda mostra copertina, stato e il prossimo passo, per esempio quando abbassare il prezzo.' },
       { sel: '[data-tour=dac7]', title: 'Soglie fiscali', text: 'Il contatore DAC7 ti avvisa quando ti avvicini a 30 vendite o 2.000 € nell\'anno.' },
       { sel: '[data-tour=menu]', title: 'Menu', text: 'Da qui passi tra articoli, nuovo articolo, collegamenti, impostazioni e guida.' },
@@ -126,10 +131,12 @@
   };
 
   // ================================================================== NUOVO ARTICOLO
-  V.nuovo = async function (main) {
+  V.nuovo = async function (main, _, t) {
     const cfg = await S.cfg();
+    if (!V.vivo(t)) return {};
     main.innerHTML = `
     <h1>Nuovo articolo</h1><p class="muted">Bastano le foto: sfondo, testo e prezzo si preparano qui. I dettagli li completi dopo.</p>
+    ${V.puoCartelle() ? `<div class="note info"><span style="flex:1">Hai tanti articoli già divisi in cartelle (anche su Google Drive)? Importali tutti insieme: diventano bozze.</span><a class="btn sec sm" href="#/importa">${icon('upload')} Importa cartella</a></div>` : ''}
     <div class="card" data-tour="foto-capo"><h2>1 · Foto del capo</h2>
       <p class="small muted">Tutte le foto, comprese etichette e difetti: a ognuna verrà messo lo sfondo parquet. Meglio luce del giorno, capo steso e intero, una foto per ogni difetto.</p>
       <div id="dz-capo"></div></div>
@@ -174,12 +181,96 @@
   /** dopo un lavoro: se la scheda di quell'articolo è aperta, la aggiorna */
   V.avvisa = id => { if (V.articoloAperto === id && V.aggiornaArticolo) V.aggiornaArticolo(['foto', 'ai', 'dati', 'prezzo', 'annuncio', 'vendita']); };
 
+  // ================================================================== IMPORTA CARTELLA
+  V.importa = async function (main, _, t) {
+    const cfg = await S.cfg();
+    if (!V.vivo(t)) return {};
+    main.innerHTML = `
+    <h1>Importa una cartella</h1>
+    <p class="muted">Ogni sottocartella diventa una <b>bozza</b>: sfondo parquet su tutte le foto${cfg.gemini_api_key ? ' e campi letti dalle etichette' : ''}. Tutto resta su questo computer.</p>
+    <div class="grid g2">
+      <div class="card" data-tour="imp-come"><h2>Come preparare le cartelle</h2>
+        <pre class="out" style="font-size:13px">Vinted/
+├─ maglione zara 5€/
+│   ├─ 1.jpg   ← la prima è la copertina
+│   ├─ 2.jpg
+│   └─ indossate/
+│       └─ io.jpg
+└─ gonna nera 3,50 euro/
+    ├─ foto.jpg
+    └─ ind_1.jpg   ← "ind…" = indossata</pre>
+        <ul class="check-list small">
+          <li>Una sottocartella per articolo. Il nome è il tuo promemoria; il <b>costo d'acquisto</b> scritto nel nome (5€, 3,50 euro, € 12) va nella bozza.</li>
+          <li>Foto indossate: in una cartella <code>indossate</code> oppure con il nome che inizia per <code>ind</code>.</li>
+          <li>Dalla parola nel nome capisco la categoria (maglione, gonna, jeans…): puoi cambiarla qui sotto.</li>
+          <li>Le cartelle già importate le riconosco e non le rifaccio.</li></ul></div>
+      <div class="card" data-tour="imp-drive"><h2>Con Google Drive</h2>
+        <p class="small">Installa <b>Google Drive per desktop</b> sul PC: la cartella del tuo Drive compare tra le cartelle del computer (su Windows di solito come un'unità a parte). Scegli da lì la cartella "Vinted".</p>
+        <p class="small muted">Le foto vengono lette dal computer: a Vinted Studio non serve nessun permesso sul tuo account Google.</p></div>
+    </div>
+    <div class="card" data-tour="imp-scegli"><h2>Scegli la cartella</h2>
+      ${V.puoCartelle() ? `<div class="filebtn"><label class="btn">${icon('upload')} Scegli la cartella<input type="file" id="imp-input" webkitdirectory directory multiple hidden></label><span class="small muted" id="imp-info">nessuna cartella scelta</span></div>
+        <p class="small muted" style="margin:8px 0 0">Il browser potrebbe chiederti di confermare il caricamento dei file: resta tutto su questo computer.</p>`
+        : '<div class="note"><span>Su telefono e tablet il browser non permette di scegliere cartelle intere: usa il computer, oppure crea gli articoli uno alla volta da "Nuovo articolo".</span></div>'}
+    </div>
+    <div id="imp-anteprima"></div>`;
+    if (!V.puoCartelle()) return { chiave: 'importa', tour: [] };
+    const inp = $('#imp-input'), box = $('#imp-anteprima');
+    inp.onchange = async () => {
+      const files = [...inp.files]; inp.value = '';
+      if (!files.length) return;
+      const radice = (files[0].webkitRelativePath || '').split('/')[0];
+      const { gruppi, ignorati } = S.raggruppaCartella(files), fatte = await S.cartelleImportate();
+      $('#imp-info').textContent = `${radice}: ${files.length} file, ${gruppi.length} ${gruppi.length === 1 ? 'articolo' : 'articoli'}${ignorati ? ` (${ignorati} file non immagine ignorati)` : ''}`;
+      if (!gruppi.length) { box.innerHTML = '<div class="note bad"><span>Nessuna foto trovata in questa cartella.</span></div>'; return; }
+      const tot = gruppi.reduce((n, g) => n + g.capo.length + g.indossate.length, 0);
+      box.innerHTML = `<div class="card" data-tour="imp-anteprima">
+        <div class="spread"><h2 style="margin:0">Cosa diventerà bozza</h2><span class="small muted">${tot} foto</span></div>
+        <div class="scroll"><table id="imp-tab"><tr><th></th><th>Cartella</th><th class="right">Foto</th><th class="right">Costo</th><th>Categoria</th><th>Stato</th></tr>
+        ${gruppi.map((g, i) => { const gia = fatte[g.chiave]; return `<tr>
+          <td><input type="checkbox" data-g="${i}" ${gia ? '' : 'checked'} aria-label="importa ${esc(g.nome)}"></td>
+          <td><b>${esc(g.titolo)}</b>${g.nome === radice ? '<div class="small muted">foto sciolte nella cartella scelta</div>' : ''}</td>
+          <td class="right nowrap">${g.capo.length}${g.indossate.length ? ` + ${g.indossate.length} indossate` : ''}</td>
+          <td class="right nowrap">${g.costo !== null ? VS.eur(g.costo) : '<span class="muted">–</span>'}</td>
+          <td><select data-cat="${i}" aria-label="categoria">${V.opzioni(VS.CATEGORIE, g.categoria)}</select></td>
+          <td class="small">${gia ? `<span class="chip warn">già importata il ${esc(gia.data)}</span>` : '<span class="chip ok">nuova</span>'}</td></tr>`; }).join('')}
+        </table></div>
+        <label class="check" style="margin-top:12px"><input type="checkbox" id="imp-ai" ${cfg.gemini_api_key ? 'checked' : 'disabled'}> Fai leggere foto ed etichette a Gemini e compila i campi vuoti ${cfg.gemini_api_key ? '<span class="small muted">· gratis con la tua chiave; i campi compilati restano "da controllare"</span>' : '<span class="small muted">· collega Gemini in Collegamenti</span>'}</label>
+        <div class="row" style="margin-top:12px"><button class="btn" type="button" id="imp-crea">${icon('check')} Crea le bozze</button><span class="small muted" id="imp-n"></span></div>
+      </div>`;
+      const conta = () => { const n = $$('[data-g]', box).filter(c => c.checked).length; $('#imp-n').textContent = n ? `${n} ${n === 1 ? 'bozza' : 'bozze'}` : 'nessuna cartella selezionata'; $('#imp-crea').disabled = !n; };
+      $$('[data-g]', box).forEach(c => c.onchange = conta); conta();
+      $('#imp-crea').onclick = async () => {
+        const scelti = $$('[data-g]', box).filter(c => c.checked).map(c => { const g = gruppi[+c.dataset.g]; g.categoria = $(`[data-cat="${c.dataset.g}"]`, box).value; return g; });
+        const nFoto = scelti.reduce((n, g) => n + g.capo.length + g.indossate.length, 0);
+        if (nFoto > 150 && !await UI.conferma('Tante foto', `Stai importando ${nFoto} foto: la preparazione può richiedere parecchi minuti. Tieni aperta questa scheda finché non finisce.`, 'Continua')) return;
+        $('#imp-crea').disabled = true;
+        try {
+          const r = await S.importaGruppi(scelti, {
+            leggi: $('#imp-ai') && $('#imp-ai').checked,
+            dopo: () => { if (location.hash === '#/' || location.hash === '') V.ricarica(); },
+            fine: ids => UI.toast(`Bozze pronte: ${ids.length}. Controlla foto e campi, poi aggiungi il prezzo.`),
+          });
+          if (r.errori.length) UI.toast('Non importate: ' + r.errori.join(' · '), 'bad');
+          sessionStorage.setItem('vs_filtro', 'bozza');
+          location.hash = '#/';
+        } catch (e) { V.errore(e, 'Importazione'); $('#imp-crea').disabled = false; }
+      };
+    };
+    return { chiave: 'importa', tour: [
+      { sel: '[data-tour=imp-come]', title: 'Una cartella per articolo', text: 'Ogni sottocartella diventa una bozza. Il costo scritto nel nome va nella bozza; "indossate" o "ind…" segnano le foto indossate.' },
+      { sel: '[data-tour=imp-drive]', title: 'Google Drive', text: 'Con Google Drive per desktop la tua cartella Drive è già sul PC: sceglila da lì, senza dare permessi.' },
+      { sel: '[data-tour=imp-scegli]', title: 'Scegli e controlla', text: 'Dopo la scelta vedi l\'elenco delle bozze: puoi togliere cartelle e cambiare categoria prima di crearle.' },
+    ] };
+  };
+
   // ================================================================== COLLEGAMENTI
   V.collegamenti = async function (main, _, t) {
     const cfg = await S.cfg(), url = S.urlModello(cfg);
     const mod = await Scontorno.stato(url).catch(() => ({ scaricato: false, webgpu: { ok: false, motivo: '' } }));
     const ver = cfg.gemini_verifica;
     const costo = Gemini.costo(cfg, 1, 0);
+    if (!V.vivo(t)) return {};
     main.innerHTML = `
     <h1>Collegamenti</h1><p class="muted">Strumenti esterni che l'app usa. Tutto si collega da qui, una volta sola per dispositivo.</p>
 
@@ -303,6 +394,7 @@
   // ================================================================== IMPOSTAZIONI
   V.impostazioni = async function (main, _, t) {
     const cfg = await S.cfg(), p = cfg.profilo, rif = await S.rif(), pav = await S.pavimento(), sp = await DB.spazio();
+    if (!V.vivo(t)) return {};
     const mb = b => b === null ? '?' : (b / 1e6).toFixed(b > 1e9 ? 0 : 1).replace('.', ',') + ' MB';
     main.innerHTML = `
     <h1>Impostazioni</h1><p class="muted">Tutto resta salvato in questo browser, su questo dispositivo.</p>
@@ -457,6 +549,9 @@
         <li>Controlla sempre "prima / dopo" nel report qualità: i bordi di pizzo, frange e pelo vanno verificati.</li></ul>`],
       ['Prezzo: come leggerlo', `<p><b>Pubblica a</b> include un piccolo margine per le offerte. <b>Obiettivo</b> è quanto vuoi incassare; <b>minimo</b> è sotto cui non scendere. Il piano ribassi ti dice quando abbassare.</p>
         <p class="small muted">Gli annunci in vendita costano più dei prezzi a cui si vende davvero: per questo si applica una correzione (×0,88 all'inizio), che dopo 10 vendite registrate si calibra sui tuoi dati.</p>`],
+      ['Importare una cartella (anche da Google Drive)', `<p>Dal computer: <b>Articoli › Importa cartella</b>. Ogni sottocartella diventa una bozza, con lo sfondo già fatto. Scrivi il costo d'acquisto nel nome della cartella (per esempio <code>maglione zara 5€</code>); metti le foto indossate in una cartella <code>indossate</code> o chiamale <code>ind…</code>.</p>
+        <p>Per usare Google Drive installa <b>Google Drive per desktop</b>: la cartella del Drive compare sul PC e la scegli da lì. Le cartelle già importate vengono riconosciute.</p>
+        <p class="small muted">Non funziona da telefono: il browser dell'iPhone non permette di scegliere cartelle intere.</p>`],
       ['Immagini AI senza pagare', `<p>Via API Google fa pagare tutte le immagini. Gratis puoi usare l'app Gemini a mano: nella scheda <b>Immagini AI</b> di un articolo, riquadro "Gratis con l'app Gemini", scegli cosa generare, salvi le foto da allegare, copi le istruzioni, generi in Gemini e importi il risultato. Poi lo approvi come le altre e l'annuncio lo dichiara.</p>
         <p class="small muted">Qualità più bassa (spesso 1K) e limiti giornalieri decisi da Google. Controlla sempre volto, tatuaggi e capo prima di approvare.</p>`],
       ['Offerte', `<p>Nella scheda "Pubblica e vendi" scrivi l'importo ricevuto: ti dico se accettare, rilanciare (e a quanto) o rifiutare con una controproposta.</p>`],
